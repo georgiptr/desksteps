@@ -22,6 +22,12 @@ pub(crate) fn run() -> Result<(), String> {
             dialogs::information(message);
             return Ok(());
         }
+        crate::cli::Invocation::Version(text) => {
+            if !crate::ui::console::print_line(text) {
+                dialogs::information(text);
+            }
+            return Ok(());
+        }
         crate::cli::Invocation::Replay {
             path,
             database,

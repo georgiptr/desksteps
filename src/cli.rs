@@ -16,6 +16,7 @@ pub(crate) struct LaunchArgs {
 #[derive(Debug)]
 pub(crate) enum Invocation {
     Info(&'static str),
+    Version(&'static str),
     Replay {
         path: PathBuf,
         database: PathBuf,
@@ -45,12 +46,15 @@ pub(crate) fn parse(args: &[String]) -> Result<Invocation, String> {
             controls_enabled = false;
         } else if name == "--portable" {
             portable = true;
-        } else if name == "--version" || name == "--help" {
-            return Ok(Invocation::Info(if name == "--version" {
-                concat!("DeskSteps ", env!("CARGO_PKG_VERSION"))
-            } else {
-                "DeskSteps: WalkingPad Z1\n\ncargo run: normal app (Bluetooth enabled)\ncargo dev / --development: offline development simulator, isolated storage\n--portable: store data beside the executable\n--database PATH: explicit data location (normal/preview only)\n--timezone IANA_NAME: timezone for a new database\n--no-bluetooth: offline preview\n--no-controls: record only\n--replay FILE --database PATH: offline replay\n\nFirst launch opens the main window. Settings controls later launch visibility and close behavior. Exit is always in the tray menu."
-            }));
+        } else if name == "--version" {
+            return Ok(Invocation::Version(concat!(
+                "DeskSteps ",
+                env!("CARGO_PKG_VERSION")
+            )));
+        } else if name == "--help" {
+            return Ok(Invocation::Info(
+                "DeskSteps: WalkingPad Z1\n\ncargo run: normal app (Bluetooth enabled)\ncargo dev / --development: offline development simulator, isolated storage\n--portable: store data beside the executable\n--database PATH: explicit data location (normal/preview only)\n--timezone IANA_NAME: timezone for a new database\n--no-bluetooth: offline preview\n--no-controls: record only\n--replay FILE --database PATH: offline replay\n\nFirst launch opens the main window. Settings controls later launch visibility and close behavior. Exit is always in the tray menu.",
+            ));
         } else {
             i += 1;
             let value = args
@@ -208,7 +212,7 @@ mod tests {
         );
         assert!(matches!(
             parse(&arguments(&["--version"])).unwrap(),
-            Invocation::Info(text) if text == concat!("DeskSteps ", env!("CARGO_PKG_VERSION"))
+            Invocation::Version(text) if text == concat!("DeskSteps ", env!("CARGO_PKG_VERSION"))
         ));
         assert_eq!(
             launch(&["--database", "first", "--database", "second"]).database,
