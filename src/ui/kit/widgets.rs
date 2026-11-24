@@ -191,8 +191,8 @@ pub fn pill(p: &Painter, th: &Theme, r: Rect, text: &str, tone: Tone) {
 pub struct TileText<'a> {
     pub title: &'a str,
     pub value: &'a str,
-    /// Target line, then remaining line, including in compact tiles.
-    pub lines: [&'a str; 2],
+    /// Target, remaining and estimate lines. Compact tiles join the last two.
+    pub lines: [&'a str; 3],
     pub progress: Option<f32>,
 }
 /// Summary tile. Compact tiles are one row (title, value, detail) with the bar underneath.
@@ -215,7 +215,12 @@ pub fn tile(p: &Painter, th: &Theme, r: Rect, t: &TileText, compact: bool) {
             Align::Start,
         );
         let detail = Rect::new(inner.x + 168.0, r.y + 6.0, (inner.w - 168.0).max(0.0), 30.0);
-        if t.lines[1].is_empty() {
+        let second = match (t.lines[1], t.lines[2]) {
+            (a, "") => a.to_string(),
+            ("", b) => b.to_string(),
+            (a, b) => format!("{a} · {b}"),
+        };
+        if second.is_empty() {
             p.text(
                 detail,
                 t.lines[0],
@@ -224,7 +229,7 @@ pub fn tile(p: &Painter, th: &Theme, r: Rect, t: &TileText, compact: bool) {
                 Align::End,
             );
         } else {
-            for (i, line) in t.lines.iter().enumerate() {
+            for (i, line) in [t.lines[0], second.as_str()].iter().enumerate() {
                 p.text(
                     Rect::new(detail.x, r.y + 7.0 + i as f32 * 16.0, detail.w, 16.0),
                     line,

@@ -23,6 +23,9 @@ pub struct View {
     pub last_sample: Option<String>,
     pub speed: Option<f64>,
     pub device_steps: Option<u32>,
+    /// Workout distance and kcal/hour from the latest pad sample.
+    pub device_distance: Option<u32>,
+    pub pad_kcal_per_hour: Option<u32>,
     pub error: Option<String>,
     pub connected: bool,
     pub generation: u64,

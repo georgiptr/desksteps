@@ -140,9 +140,9 @@ pub fn draw(
 }
 fn badge(kind: BarKind) -> (&'static str, Tone) {
     match kind {
-        BarKind::Observed => ("Observed", Tone::Good),
-        BarKind::Partial => ("Partial / gap", Tone::Warning),
-        BarKind::Empty => ("No data", Tone::Neutral),
+        BarKind::Full => ("Full", Tone::Good),
+        BarKind::Partial => ("Partial", Tone::Warning),
+        BarKind::Empty => ("None", Tone::Neutral),
     }
 }
 fn cell(p: &Painter, th: &Theme, r: Rect, col: &pages::Col, text: &str) {
@@ -313,7 +313,7 @@ fn draw_block(
                     &TileText {
                         title: t.title,
                         value: &t.value,
-                        lines: [&t.target, &t.remaining],
+                        lines: [&t.target, &t.remaining, &t.estimate],
                         progress: t.progress,
                     },
                     *compact,
@@ -421,7 +421,7 @@ fn draw_block(
                         steps: b.steps as f32,
                         goal: b.goal.map(|g| g as f32),
                         style: match b.kind {
-                            BarKind::Observed => chart::Style::Normal,
+                            BarKind::Full => chart::Style::Normal,
                             BarKind::Partial => chart::Style::Partial,
                             BarKind::Empty => chart::Style::Empty,
                         },

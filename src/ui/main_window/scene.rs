@@ -114,7 +114,9 @@ impl Scene {
             && let Some(dash) = answer(view, screen, &request)
         {
             match screen {
-                Screen::Today | Screen::HistoryDay => data.day = Some(DayView::new(dash)),
+                Screen::Today | Screen::HistoryDay => {
+                    data.day = Some(DayView::live(dash, view, chrono::Utc::now()))
+                }
                 Screen::History => {
                     let mut history = HistoryView::new(dash);
                     if view.hide_empty_days {

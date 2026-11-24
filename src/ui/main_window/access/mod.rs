@@ -207,7 +207,7 @@ pub fn build(scene: &Scene, page: Page, screen: Screen, focus: Option<Id>) -> Ve
             Block::Tile { index, .. } => {
                 if let Some(t) = data.day.as_ref().map(|d| &d.tiles[*index]) {
                     let mut name = format!("{}: {}", t.title, t.value);
-                    for part in [&t.target, &t.remaining] {
+                    for part in [&t.target, &t.remaining, &t.estimate] {
                         if !part.is_empty() {
                             name.push_str(", ");
                             name.push_str(part);

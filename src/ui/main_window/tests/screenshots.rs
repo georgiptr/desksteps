@@ -229,7 +229,11 @@ fn native_ui_screenshots_of_targets_settings_and_calories() {
         SendMessageW(window, UPDATE, None, None);
         let scale = dpi(window) as f32 / 96.0;
         println!("Screenshot DPI: {}", dpi(window));
-        for (name, width, height) in [("normal", 800.0, 600.0), ("narrow", 520.0, 720.0)] {
+        for (name, width, height) in [
+            ("normal", 800.0, 600.0),
+            ("medium", 640.0, 600.0),
+            ("narrow", 520.0, 720.0),
+        ] {
             SetWindowPos(
                 window,
                 None,
@@ -365,6 +369,18 @@ fn native_ui_screenshots_of_targets_settings_and_calories() {
                             .day
                             .preferences
                             .weight = Some(80.0);
+                        // Walking at 3 km/h adds time-left estimates to the tiles.
+                        v.fresh_speed = Some(3.0);
+                        v.device_steps = Some(2160);
+                        v.device_distance = Some(1000);
+                        v.pad_kcal_per_hour = Some(120);
+                        drop(v);
+                        SendMessageW(window, UPDATE, None, None);
+                        capture(window, &folder.join(format!("Today-walking-{name}.bmp")));
+                        let mut v = raw.lock().unwrap();
+                        v.fresh_speed = None;
+                        drop(v);
+                        SendMessageW(window, UPDATE, None, None);
                     }
                 }
             }

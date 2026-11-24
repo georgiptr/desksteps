@@ -19,7 +19,7 @@ use crate::{
     },
 };
 
-pub const TILE_HEIGHT: f32 = 124.0;
+pub const TILE_HEIGHT: f32 = 140.0;
 pub const COMPACT_TILE_HEIGHT: f32 = 56.0;
 pub const ROW_HEIGHT: f32 = 32.0;
 pub const HEAD_HEIGHT: f32 = 24.0;

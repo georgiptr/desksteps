@@ -170,8 +170,12 @@ impl Simulator {
     }
 }
 pub(super) fn packet(speed: f64, steps: u32, elapsed: u32) -> Vec<u8> {
-    let mut bytes = vec![0x80, 0x24]; // speed, energy, elapsed seconds and 24-bit steps
+    // Speed, distance, energy, elapsed seconds and 24-bit steps.
+    let mut bytes = vec![0x84, 0x24];
     bytes.extend(((speed * 100.0).round() as u16).to_le_bytes());
+    // Distance follows the synthetic cadence below: 2.16 steps per metre.
+    let metres = ((f64::from(steps) / 2.16).round() as u32).min(0x00ff_ffff);
+    bytes.extend(&metres.to_le_bytes()[..3]);
     // Arbitrary synthetic pad calories, deliberately independent of user weight.
     bytes.extend(((steps / 20).min(u16::MAX as u32) as u16).to_le_bytes());
     bytes.extend(100u16.to_le_bytes());
@@ -193,9 +197,16 @@ mod tests {
                     sample.steps,
                     sample.elapsed_s,
                     sample.calories_kcal,
-                    sample.calories_per_hour
+                    sample.calories_per_hour,
+                    sample.distance_m
                 ),
-                (Some(steps), Some(100), Some(kcal), Some(100))
+                (
+                    Some(steps),
+                    Some(100),
+                    Some(kcal),
+                    Some(100),
+                    Some((f64::from(steps) / 2.16).round() as u32)
+                )
             );
         }
     }

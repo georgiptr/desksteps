@@ -143,6 +143,8 @@ impl Runtime<'_> {
                     );
                     v.speed = sample.speed_kmh;
                     v.device_steps = sample.steps;
+                    v.device_distance = sample.distance_m;
+                    v.pad_kcal_per_hour = sample.calories_per_hour;
                     self.status = if sample.speed_kmh.is_some_and(|s| s > 0.0) {
                         "Connected; Walking".into()
                     } else {

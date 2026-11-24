@@ -12,7 +12,8 @@ Development mode has a red identity and an offline caption.
 
 Layouts adapt to narrow windows and monitor DPI. The live card retains its
 actual step count and target percentage; day tiles show completed/target values
-and a separate remaining line. Partial coverage and recovered activity remain
+and a separate remaining line, plus time left and finish time at the current
+speed while walking. Partial coverage and recovered activity remain
 explicit. Selected speed is distinct from measured speed. Start/Resume and Pause
 are separate actions routed through the shared command coordinator.
 
