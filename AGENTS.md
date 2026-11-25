@@ -2,6 +2,9 @@
 
 Keep explanations clear and discuss high-level product changes with the maintainer.
 
+If `AGENTS.local.md` exists beside this file, read and follow it too. It holds
+private rules for one checkout, is ignored by Git, and wins on conflict.
+
 Use `docs/DEVELOPMENT.md` for build commands, offline simulator setup and
 contributor documentation; `docs/USAGE.md` covers detailed app behavior.
 
