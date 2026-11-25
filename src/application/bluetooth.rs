@@ -52,6 +52,40 @@ fn guid(value: &str) -> GUID {
 fn uuid(value: GUID) -> String {
     format!("{value:?}").trim_matches(['{', '}']).to_lowercase()
 }
+const GAP_SERVICE: &str = "00001800-0000-1000-8000-00805f9b34fb";
+const GAP_DEVICE_NAME: &str = "00002a00-0000-1000-8000-00805f9b34fb";
+/// Reads the GAP Device Name from the pad itself. `None` when the service,
+/// characteristic or read is unavailable.
+fn gatt_device_name(services: &[GattDeviceService], cancel: &Cancellation) -> Option<Vec<u8>> {
+    let service = services
+        .iter()
+        .find(|s| s.Uuid().ok() == Some(guid(GAP_SERVICE)))?;
+    let result = wait(
+        service
+            .GetCharacteristicsForUuidWithCacheModeAsync(
+                guid(GAP_DEVICE_NAME),
+                BluetoothCacheMode::Uncached,
+            )
+            .ok()?,
+        cancel,
+    )
+    .ok()?;
+    if result.Status().ok()? != GattCommunicationStatus::Success {
+        return None;
+    }
+    let characteristic = result.Characteristics().ok()?.into_iter().next()?;
+    let read = wait(
+        characteristic
+            .ReadValueWithCacheModeAsync(BluetoothCacheMode::Uncached)
+            .ok()?,
+        cancel,
+    )
+    .ok()?;
+    if read.Status().ok()? != GattCommunicationStatus::Success {
+        return None;
+    }
+    read_buffer(&read.Value().ok()?).ok()
+}
 fn read_buffer(buffer: &windows::Storage::Streams::IBuffer) -> windows::core::Result<Vec<u8>> {
     let reader = DataReader::FromBuffer(buffer)?;
     let mut bytes = vec![0; reader.UnconsumedBufferLength()? as usize];
@@ -87,10 +121,7 @@ impl std::fmt::Display for ConnectError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NameUnavailable(name) => {
-                write!(
-                    f,
-                    "Windows has not resolved the selected device's name yet: {name:?}"
-                )
+                write!(f, "Selected device's name is not available yet: {name:?}")
             }
             Self::Other(message) => f.write_str(message),
         }
@@ -109,6 +140,24 @@ pub(super) fn verify_device_name(name: &str, target: u64) -> Result<(), ConnectE
         )))
     } else {
         Ok(())
+    }
+}
+/// Verifies the GAP Device Name the pad reports over GATT. Read only when
+/// Windows has no resolved name; it must match the model exactly, like the
+/// Windows name. Trailing NULs are padding, not part of the name.
+pub(super) fn verify_gatt_name(bytes: &[u8]) -> Result<String, ConnectError> {
+    let name = std::str::from_utf8(bytes)
+        .map_err(|_| ConnectError::Other("Selected device reported a non-UTF-8 GATT name".into()))?
+        .trim_end_matches('\0');
+    if name == protocol::MODEL_NAME {
+        Ok(name.into())
+    } else if name.is_empty() {
+        Err(ConnectError::NameUnavailable(String::new()))
+    } else {
+        Err(ConnectError::Other(format!(
+            "Selected device reported GATT name {name:?}; expected {}",
+            protocol::MODEL_NAME
+        )))
     }
 }
 pub(super) struct ScanGuard(
@@ -149,6 +198,9 @@ struct Setup<'a> {
     origin: Instant,
     controls_enabled: bool,
     cancel: &'a Cancellation,
+    /// Windows name, when it is only empty or an address placeholder. The
+    /// pad's own GATT Device Name must then verify the model before any write.
+    unresolved_name: Option<String>,
 }
 impl BluetoothLink {
     pub(super) fn open(
@@ -165,21 +217,27 @@ impl BluetoothLink {
             cancel,
         )?;
         let name = device.Name()?.to_string();
-        if let Err(error) = verify_device_name(&name, target) {
-            let _ = device.Close();
-            return Err(error);
-        }
-        enqueue(
-            &tx,
-            &overflow,
-            DeviceEvent::Found(
-                Candidate {
-                    address: target,
-                    name,
-                },
-                Instant::now(),
-            ),
-        );
+        let unresolved_name = match verify_device_name(&name, target) {
+            Ok(()) => {
+                enqueue(
+                    &tx,
+                    &overflow,
+                    DeviceEvent::Found(
+                        Candidate {
+                            address: target,
+                            name,
+                        },
+                        Instant::now(),
+                    ),
+                );
+                None
+            }
+            Err(ConnectError::NameUnavailable(name)) => Some(name),
+            Err(error) => {
+                let _ = device.Close();
+                return Err(error);
+            }
+        };
         Self::open_inner(
             device,
             Setup {
@@ -190,11 +248,11 @@ impl BluetoothLink {
                 origin,
                 controls_enabled,
                 cancel,
+                unresolved_name,
             },
         )
-        .map_err(Into::into)
     }
-    fn open_inner(device: BluetoothLEDevice, setup: Setup<'_>) -> windows::core::Result<Self> {
+    fn open_inner(device: BluetoothLEDevice, setup: Setup<'_>) -> Result<Self, ConnectError> {
         let Setup {
             target,
             generation,
@@ -203,6 +261,7 @@ impl BluetoothLink {
             origin,
             controls_enabled,
             cancel,
+            unresolved_name,
         } = setup;
         let mut link = BluetoothLink {
             device,
@@ -226,14 +285,44 @@ impl BluetoothLink {
             cancel,
         )?;
         if result.Status()? != GattCommunicationStatus::Success {
-            return Err(windows::core::Error::from_hresult(HRESULT(
-                0x80004005u32 as i32,
-            )));
+            return Err(windows::core::Error::from_hresult(HRESULT(0x80004005u32 as i32)).into());
+        }
+        link.services = result.Services()?.into_iter().collect();
+        if let Some(windows_name) = unresolved_name {
+            // Windows has not learned the name from a scan yet. Ask the pad
+            // directly; without a readable name, fall back to the name scan.
+            let bytes = gatt_device_name(&link.services, cancel)
+                .ok_or(ConnectError::NameUnavailable(windows_name))?;
+            enqueue(
+                &tx,
+                &overflow,
+                DeviceEvent::Raw {
+                    generation,
+                    device: target,
+                    utc: Utc::now(),
+                    mono: origin.elapsed().as_nanos() as i64,
+                    kind: "metadata",
+                    uuid: GAP_DEVICE_NAME.into(),
+                    detail: String::from_utf8_lossy(&bytes).into_owned(),
+                    bytes: bytes.clone(),
+                },
+            );
+            let name = verify_gatt_name(&bytes)?;
+            enqueue(
+                &tx,
+                &overflow,
+                DeviceEvent::Found(
+                    Candidate {
+                        address: target,
+                        name,
+                    },
+                    Instant::now(),
+                ),
+            );
         }
         let mut characteristics = vec![];
-        for service in result.Services()? {
+        for service in &link.services {
             let service_id = uuid(service.Uuid()?);
-            link.services.push(service.clone());
             if ![
                 "00001826-0000-1000-8000-00805f9b34fb",
                 "0000fe00-0000-1000-8000-00805f9b34fb",
@@ -379,7 +468,8 @@ impl BluetoothLink {
                     return Err(windows::core::Error::new(
                         HRESULT(0x80004005u32 as i32),
                         "Could not reset treadmill notification subscription",
-                    ));
+                    )
+                    .into());
                 }
                 std::thread::sleep(Duration::from_millis(300));
             }
@@ -412,7 +502,8 @@ impl BluetoothLink {
                     return Err(windows::core::Error::new(
                         HRESULT(0x80004005u32 as i32),
                         "Required telemetry subscription failed",
-                    ));
+                    )
+                    .into());
                 }
             } else {
                 required_treadmill |= name == protocol::TREADMILL;
@@ -424,7 +515,8 @@ impl BluetoothLink {
             return Err(windows::core::Error::new(
                 HRESULT(0x80004005u32 as i32),
                 "Required treadmill/supplement notifications missing",
-            ));
+            )
+            .into());
         }
         if (write.CharacteristicProperties()? & GattCharacteristicProperties::WriteWithoutResponse)
             == GattCharacteristicProperties::None
@@ -432,7 +524,8 @@ impl BluetoothLink {
             return Err(windows::core::Error::new(
                 HRESULT(0x80004005u32 as i32),
                 "Unexpected handshake write capability",
-            ));
+            )
+            .into());
         }
         // Default capture mode sends only this verified connection frame.
         let nonce = (Utc::now().timestamp_subsec_nanos() % 255) as u8;
@@ -464,7 +557,8 @@ impl BluetoothLink {
             return Err(windows::core::Error::new(
                 HRESULT(0x80004005u32 as i32),
                 "Connection handshake write failed",
-            ));
+            )
+            .into());
         }
         let deadline = Instant::now() + Duration::from_secs(8);
         let mut accepted = false;
@@ -482,7 +576,8 @@ impl BluetoothLink {
             return Err(windows::core::Error::new(
                 HRESULT(0x80004005u32 as i32),
                 "No successful supplement handshake reply",
-            ));
+            )
+            .into());
         }
         if controls_enabled {
             let characteristic = characteristics
@@ -533,7 +628,8 @@ impl BluetoothLink {
                 return Err(windows::core::Error::new(
                     HRESULT(0x80004005u32 as i32),
                     "Control Point indication subscription failed",
-                ));
+                )
+                .into());
             }
             link.control = Some((characteristic, reply_rx));
         }

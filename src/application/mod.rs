@@ -565,6 +565,36 @@ mod tests {
     }
 
     #[test]
+    fn gatt_name_verifies_the_model_exactly_and_never_accepts_a_placeholder() {
+        assert_eq!(
+            verify_gatt_name(b"KS-HD-Z1D").unwrap(),
+            protocol::MODEL_NAME
+        );
+        assert_eq!(
+            verify_gatt_name(b"KS-HD-Z1D\0\0").unwrap(),
+            protocol::MODEL_NAME
+        );
+        for bytes in [&b""[..], b"\0"] {
+            assert!(matches!(
+                verify_gatt_name(bytes),
+                Err(ConnectError::NameUnavailable(_))
+            ));
+        }
+        for bytes in [
+            &b"Other treadmill"[..],
+            b"KS-HD-Z1D ",
+            b"\0KS-HD-Z1D",
+            b"Bluetooth 11:22:33:44:aa:bb",
+            b"KS-HD-\xff",
+        ] {
+            assert!(
+                matches!(verify_gatt_name(bytes), Err(ConnectError::Other(_))),
+                "{bytes:?}"
+            );
+        }
+    }
+
+    #[test]
     fn start_without_data_reports_missing_once_and_repeated_status_cannot_delay_it() {
         let now = Instant::now();
         let mut watch = TelemetryWatch::default();

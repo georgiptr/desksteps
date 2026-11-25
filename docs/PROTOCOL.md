@@ -29,7 +29,7 @@ Short UUIDs below expand to `0000XXXX-0000-1000-8000-00805f9b34fb`.
 | `fe00` | Upstream observation-service lead | do not claim every device exposes it |
 | `2902` descriptor | Notification/indication enablement | Windows subscription setup writes descriptors |
 
-Do not use a private Bluetooth address as a model identifier. DeskSteps pins the selected address, then verifies the model name before its supplement handshake. On Windows, empty names/address placeholders can require a bounded active scan; a placeholder itself never authorizes the handshake. The address-placeholder recovery path and repeated power/radio recovery were tested in finite cases; the original earlier recovery failure's internal cause was not isolated.
+Do not use a private Bluetooth address as a model identifier. DeskSteps pins the selected address, then verifies the model name before its supplement handshake. On Windows, a just-powered pad can show an empty name or an address placeholder such as `Bluetooth 82:20:…`; a placeholder itself never authorizes the handshake. DeskSteps then reads the GAP Device Name (`1800`/`2a00`, uncached) from the pad during service discovery and requires exactly `KS-HD-Z1D` before subscriptions or any write; the bytes are kept as a `metadata` event. Only if that read is unavailable does it fall back to one bounded 10-second active scan. The GATT name read is reference until confirmed on the device. The address-placeholder recovery path and repeated power/radio recovery were tested in finite cases; the original earlier recovery failure's internal cause was not isolated.
 
 ## Sufficient telemetry initialization
 
