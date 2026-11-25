@@ -296,7 +296,8 @@ unsafe fn create(
             y,
             bounds.right - bounds.left,
             bounds.bottom - bounds.top,
-            Some(owner),
+            // Unowned, like the main window, so its taskbar button follows its monitor.
+            None,
             None,
             Some(instance),
             Some(ptr.cast()),

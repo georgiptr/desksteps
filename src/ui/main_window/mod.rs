@@ -392,7 +392,9 @@ unsafe fn create_with_show(
             y,
             outer.right - outer.left,
             outer.bottom - outer.top,
-            Some(owner),
+            // Unowned: the taskbar places an owned window's button by its owner,
+            // and the hidden tray owner stays on the primary monitor.
+            None,
             None,
             Some(instance),
             Some(ptr.cast()),

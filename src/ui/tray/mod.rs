@@ -419,6 +419,11 @@ pub fn run(
                 {
                     return Err(format!("The {name} window has no taskbar presence"));
                 }
+                // An owned window's taskbar button stays on its owner's monitor.
+                if name != "tray owner" && GetWindow(child, GW_OWNER).is_ok_and(|o| !o.is_invalid())
+                {
+                    return Err(format!("The {name} window has a Win32 owner"));
+                }
                 if crate::ui::native::read_text(child)
                     != crate::identity::title(context.development)
                 {
