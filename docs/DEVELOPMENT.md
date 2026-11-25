@@ -78,6 +78,16 @@ blocked by this application ownership lock. Older DeskSteps binaries do not
 participate: replace the stable binary with the new release between sessions.
 Simulator verification does not establish physical Bluetooth or pad behavior.
 
+## Win32 pitfalls
+
+- A custom `WM_NCCREATE` handler must call `DefWindowProcW`; returning 1 alone loses the caption.
+- Test layout regressions with real bounds (`GetWindowRect`, `ChildWindowFromPointEx`) across
+  widths and DPI contexts, not static screenshots.
+- A release build cannot replace `target/release/desksteps.exe` while DeskSteps runs: exit it from
+  the tray first.
+- "Windows could not add the tray icon" in a sandboxed run means the smoke lacks desktop access,
+  not an app failure.
+
 ## Documentation
 
 - [Using the app](USAGE.md)

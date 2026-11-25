@@ -15,6 +15,11 @@ layout checks and startup smoke tests do not replace screenshot review. Use
 synthetic offline data; keep review screenshots out of source commits. Explicitly
 requested public documentation screenshots may be tracked after privacy review.
 
+Before a UI change, explore every affected display (summary cards, the live card, Compact,
+history and day views, narrow layouts, accessibility text) and propose the concrete changes for
+approval. Added information supplements actual values: percentages go beside steps, minutes and
+kcal, never replace them.
+
 Keep UI text minimal. Labels and values only: no explanatory notes, captions or
 hints that restate what a control does, describe internal mechanics (retries,
 timing, how settings are stored) or reassure (e.g. "Changes apply immediately").
