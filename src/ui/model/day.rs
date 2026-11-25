@@ -12,13 +12,33 @@ pub fn amount(value: Option<f64>) -> String {
         .map(|v| format!("{:.0}", v.round()))
         .unwrap_or_else(|| "N/A".into())
 }
+/// Whole walking minutes, or "01:23" (hours:minutes) from an hour up.
+pub fn walking_value(minutes: f64) -> String {
+    let m = minutes.max(0.0).round() as i64;
+    if m >= 60 {
+        format!("{:02}:{:02}", m / 60, m % 60)
+    } else {
+        m.to_string()
+    }
+}
+/// `walking_value` with a unit below an hour: "24 min" or "01:23".
+pub fn walking_label(value: &str) -> String {
+    if value.contains(':') {
+        value.into()
+    } else {
+        format!("{value} min")
+    }
+}
+fn walking_ms(ms: i64) -> String {
+    walking_value(ms as f64 / 60000.0)
+}
 pub fn recovery_text(steps: i64, ms: i64, kcal: Option<f64>, missing: bool) -> Option<String> {
     if steps == 0 && ms == 0 {
         return None;
     }
     Some(format!(
-        "Recovered: {steps} steps · {} min · {} active kcal{}. Time assumes walking during the device workout.",
-        amount(Some(ms as f64 / 60000.0)),
+        "Recovered: {steps} steps · {} · {} active kcal{}. Time assumes walking during the device workout.",
+        walking_label(&walking_ms(ms)),
         amount(kcal),
         if missing { " (incomplete)" } else { "" }
     ))
@@ -67,9 +87,20 @@ pub struct Tile {
     pub estimate: String,
     pub progress: Option<f32>,
 }
+fn count(v: f64) -> String {
+    crate::ui::model::live::group_digits(v.round() as i64)
+}
 fn tile(title: &'static str, value: Option<f64>, goal: Option<f64>, hint: &str) -> Tile {
+    tile_with(title, value, goal, hint, count)
+}
+fn tile_with(
+    title: &'static str,
+    value: Option<f64>,
+    goal: Option<f64>,
+    hint: &str,
+    text: fn(f64) -> String,
+) -> Tile {
     let goal = goal.filter(|g| g.is_finite() && *g > 0.0);
-    let text = |v: f64| crate::ui::model::live::group_digits(v.round() as i64);
     let (Some(v), Some(g)) = (value, goal) else {
         return Tile {
             title,
@@ -100,7 +131,7 @@ fn tile(title: &'static str, value: Option<f64>, goal: Option<f64>, hint: &str) 
         progress: Some((v / g).clamp(0.0, 1.0) as f32),
     }
 }
-/// Steps, walking minutes and the selected calorie source, rounded only for display.
+/// Steps, walking time and the selected calorie source, rounded only for display.
 pub fn tiles(d: &Day) -> [Tile; 3] {
     let p = &d.preferences;
     let steps = tile("Steps", Some(d.steps as f64), p.steps.map(|s| s as f64), "");
@@ -123,11 +154,12 @@ pub fn tiles(d: &Day) -> [Tile; 3] {
     }
     [
         steps,
-        tile(
-            "Walking minutes",
+        tile_with(
+            "Walking time",
             Some(d.active_ms as f64 / 60000.0),
             p.minutes,
             "",
+            walking_value,
         ),
         calories,
     ]
@@ -249,7 +281,7 @@ fn session_row(c: &Session, zone: Tz, day: &str, live: bool, use_pad: bool) -> S
     let continued = DateTime::parse_from_rfc3339(&c.start)
         .is_ok_and(|t| t.with_timezone(&zone).format("%Y-%m-%d").to_string() != day);
     let length = duration_text(wall_seconds(c));
-    let minutes = amount(Some(c.active_ms as f64 / 60000.0));
+    let minutes = walking_label(&walking_ms(c.active_ms));
     let kcal = amount(if use_pad {
         c.pad_calories.total
     } else {
@@ -272,7 +304,7 @@ fn session_row(c: &Session, zone: Tz, day: &str, live: bool, use_pad: bool) -> S
             _ => length,
         },
         steps: crate::ui::model::live::group_digits(c.steps),
-        detail: format!("{minutes} min · {kcal} kcal"),
+        detail: format!("{minutes} · {kcal} kcal"),
         minutes,
         kcal,
         gap: c.gap || partial_calories,
@@ -379,15 +411,10 @@ pub fn timeline_ticks(from: u32, to: u32, width: f32) -> Vec<(f32, String)> {
         })
         .collect()
 }
-/// "3 sessions · 24 min walking".
+/// "3 sessions"; walking time is already on its tile.
 fn summary(data: &Dashboard) -> String {
     let n = data.sessions.len();
-    let walking: i64 = data.sessions.iter().map(|s| s.active_ms).sum();
-    format!(
-        "{n} session{} · {} min walking",
-        if n == 1 { "" } else { "s" },
-        amount(Some(walking as f64 / 60000.0))
-    )
+    format!("{n} session{}", if n == 1 { "" } else { "s" })
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct DayView {
@@ -502,10 +529,10 @@ impl HistoryView {
                 goal: d.preferences.steps,
                 kind: kind(d),
                 tooltip: format!(
-                    "{} · {} steps · {} min · {} {} · {} sessions · {}{}{}",
+                    "{} · {} steps · {} · {} {} · {} sessions · {}{}{}",
                     d.date,
                     d.steps,
-                    amount(Some(d.active_ms as f64 / 60000.0)),
+                    walking_label(&walking_ms(d.active_ms)),
                     amount(d.displayed_kcal()),
                     d.calorie_label(),
                     d.sessions,
@@ -534,7 +561,7 @@ impl HistoryView {
             .map(|d| HistoryRow {
                 date: d.date.clone(),
                 steps: d.steps.to_string(),
-                minutes: amount(Some(d.active_ms as f64 / 60000.0)),
+                minutes: walking_ms(d.active_ms),
                 kcal: amount(d.displayed_kcal()),
                 sessions: d.sessions.to_string(),
                 target: statistics::progress(d.steps as f64, d.preferences.steps.map(|v| v as f64))
@@ -717,7 +744,7 @@ mod tests {
         );
         assert_eq!(
             (t[1].target.as_str(), t[1].remaining.as_str()),
-            ("120/200 · 60%", "80 remaining")
+            ("02:00/03:20 · 60%", "01:20 remaining")
         );
         assert_eq!(
             (t[2].target.as_str(), t[2].remaining.as_str()),
@@ -964,7 +991,7 @@ mod tests {
             Some("Recording gap · no steps recovered")
         );
         assert_eq!(row.detail, "1 min · N/A kcal");
-        assert_eq!((row.minutes.as_str(), row.kcal.as_str()), ("1", "N/A"));
+        assert_eq!((row.minutes.as_str(), row.kcal.as_str()), ("1 min", "N/A"));
         assert_eq!(v.legacy.as_deref(), Some("4 legacy steps without sessions"));
         assert!(v.has_gap);
         d.day.unassigned = 0;
@@ -1021,6 +1048,35 @@ mod tests {
         );
     }
     #[test]
+    fn walking_time_shows_minutes_below_an_hour_and_hours_minutes_from_an_hour() {
+        assert_eq!(walking_value(-1.0), "0");
+        assert_eq!(walking_value(59.4), "59");
+        assert_eq!(walking_value(59.6), "01:00");
+        assert_eq!(walking_value(83.0), "01:23");
+        assert_eq!(walking_value(605.0), "10:05");
+        assert_eq!(walking_label("24"), "24 min");
+        assert_eq!(walking_label("01:23"), "01:23");
+        let p = Preferences {
+            minutes: Some(30.0),
+            ..Default::default()
+        };
+        let t = tiles(&day(0, 95.0, None, p));
+        assert_eq!(t[1].title, "Walking time");
+        assert_eq!(t[1].value, "01:35");
+        assert_eq!(t[1].target, "01:35/30 · 317%");
+        assert_eq!(t[1].remaining, "01:05 above target");
+        let mut d = data();
+        d.sessions[0].active_ms = 77 * 60_000;
+        d.sessions[0].kcal = Some(195.0);
+        d.day.preferences.weight = Some(80.0);
+        assert_eq!(session_rows(&d)[0].detail, "01:17 · 195 kcal");
+        d.day.active_ms = 95 * 60_000;
+        d.days.push(d.day.clone());
+        let h = HistoryView::new(&d);
+        assert_eq!(h.rows[0].minutes, "01:35");
+        assert!(h.bars[0].tooltip.contains(" · 01:35 · "));
+    }
+    #[test]
     fn durations_are_rounded_to_minutes_and_hours() {
         assert_eq!(duration_text(-5), "0 min");
         assert_eq!(duration_text(29), "0 min");
@@ -1054,17 +1110,17 @@ mod tests {
         d
     }
     #[test]
-    fn summary_counts_sessions_and_walking_minutes_without_the_day_span() {
+    fn summary_counts_sessions_without_repeating_walking_time() {
         let d = day_of(&[
             ("2026-10-23T09:10:00Z", "2026-10-23T09:40:00Z", false),
             ("2026-10-23T11:12:00Z", "2026-10-23T11:42:00Z", true),
         ]);
-        assert_eq!(DayView::new(&d).summary, "2 sessions · 20 min walking");
+        assert_eq!(DayView::new(&d).summary, "2 sessions");
         let one = day_of(&[("2026-10-23T09:00:00Z", "2026-10-23T09:45:00Z", false)]);
-        assert_eq!(DayView::new(&one).summary, "1 session · 10 min walking");
+        assert_eq!(DayView::new(&one).summary, "1 session");
         let none = DayView::new(&day_of(&[]));
         assert!(none.timeline.is_none());
-        assert_eq!(none.summary, "0 sessions · 0 min walking");
+        assert_eq!(none.summary, "0 sessions");
     }
     #[test]
     fn timeline_maps_sessions_to_track_fractions_between_whole_hours() {

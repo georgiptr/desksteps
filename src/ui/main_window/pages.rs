@@ -121,7 +121,7 @@ impl Field {
     pub fn title(self) -> &'static str {
         match self {
             Self::Steps => "Steps",
-            Self::Minutes => "Min",
+            Self::Minutes => "Time",
             Self::Kcal => "kcal",
             Self::Coverage => "Coverage",
             Self::Date => "Date",
@@ -793,7 +793,7 @@ fn targets_screen(b: &mut Builder, width: f32, data: &PageData) -> f32 {
             "Whole steps per day, or blank to turn the target off.",
         ),
         (
-            "Walking minutes target",
+            "Walking time target",
             "Minutes per day, or blank to turn the target off.",
         ),
         (

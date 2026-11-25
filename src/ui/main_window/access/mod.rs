@@ -57,7 +57,7 @@ fn session_name(s: &SessionRow) -> String {
         format!("Session {} to {}", s.start, s.end)
     };
     name.push_str(&format!(
-        ", {}, {} steps, {} walking minutes, {} kcal",
+        ", {}, {} steps, walking time {}, {} kcal",
         s.duration
             .trim_start_matches("Live · ")
             .replace(" · ", ", "),
@@ -350,8 +350,13 @@ pub fn build(scene: &Scene, page: Page, screen: Screen, focus: Option<Id>) -> Ve
             Block::DayRow { id, index, .. } => {
                 if let Some(row) = data.history.as_ref().and_then(|h| h.rows.get(*index)) {
                     let name = format!(
-                        "{}: {} steps, {} min, {} sessions, target {}, {}",
-                        row.date, row.steps, row.minutes, row.sessions, row.target, row.coverage
+                        "{}: {} steps, walking time {}, {} sessions, target {}, {}",
+                        row.date,
+                        row.steps,
+                        crate::ui::model::day::walking_label(&row.minutes),
+                        row.sessions,
+                        row.target,
+                        row.coverage
                     );
                     button(&mut items, *id, name, None, rr, Kind::ListItem, None, off);
                 }
@@ -567,7 +572,7 @@ mod tests {
         let list = items(Screen::Today, Page::Today, &v, None);
         let first = find(
             &list,
-            "Session 09:00 to 09:30, 30 min, 1,825 steps, 24 walking minutes, 61 kcal, Recording gap, 5 steps recovered, Recovered: 5 steps",
+            "Session 09:00 to 09:30, 30 min, 1,825 steps, walking time 24 min, 61 kcal, Recording gap, 5 steps recovered, Recovered: 5 steps",
         );
         assert_eq!(first.kind, Kind::Text);
         let live = find(
