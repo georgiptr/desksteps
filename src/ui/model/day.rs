@@ -281,7 +281,7 @@ fn session_row(c: &Session, zone: Tz, day: &str, live: bool, use_pad: bool) -> S
     let continued = DateTime::parse_from_rfc3339(&c.start)
         .is_ok_and(|t| t.with_timezone(&zone).format("%Y-%m-%d").to_string() != day);
     let length = duration_text(wall_seconds(c));
-    let minutes = walking_label(&walking_ms(c.active_ms));
+    let minutes = duration_text(c.active_ms / 1000);
     let kcal = amount(if use_pad {
         c.pad_calories.total
     } else {
@@ -1069,7 +1069,7 @@ mod tests {
         d.sessions[0].active_ms = 77 * 60_000;
         d.sessions[0].kcal = Some(195.0);
         d.day.preferences.weight = Some(80.0);
-        assert_eq!(session_rows(&d)[0].detail, "01:17 · 195 kcal");
+        assert_eq!(session_rows(&d)[0].detail, "1 h 17 min · 195 kcal");
         d.day.active_ms = 95 * 60_000;
         d.days.push(d.day.clone());
         let h = HistoryView::new(&d);
