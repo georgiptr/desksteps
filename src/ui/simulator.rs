@@ -64,7 +64,7 @@ impl Handle {
             let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
             let mut bounds = RECT {
                 right: 620 * dpi as i32 / 96,
-                bottom: 570 * dpi as i32 / 96,
+                bottom: 618 * dpi as i32 / 96,
                 ..Default::default()
             };
             let _ = AdjustWindowRectExForDpi(&mut bounds, style, false, WS_EX_CONTROLPARENT, dpi);

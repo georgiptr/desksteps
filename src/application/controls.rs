@@ -12,6 +12,15 @@ pub const START_WINDOW_NS: i64 = 10_000_000_000;
 /// moving sample: a stopped sample, or a countdown followed by Machine Status
 /// started. Older or missing evidence never triggers the override.
 pub const REMOTE_STOPPED_NS: i64 = 10_000_000_000;
+/// The pad resets its elapsed counter on a fresh start and keeps it on
+/// resume, so a connection whose first sample is already moving with at most
+/// this much elapsed time is a start that overlapped connecting. A reconnect
+/// after the pad dropped was observed with 7 s already elapsed.
+pub const FRESH_START_ELAPSED_S: u32 = 15;
+/// The tested pad's own start speed in 0.1 km/h. The elapsed-counter evidence
+/// applies only while the belt is still at it, so a speed already changed on
+/// the remote before connecting is never overridden.
+pub const PAD_START_SPEED: u8 = 10;
 
 /// Owner preferences for the speed a newly started belt is brought to.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -250,8 +259,15 @@ impl<W: PendingWrite> Controls<W> {
         )
         .map(Some)
     }
-    pub fn observe(&mut self, generation: u64, speed: f64, mono: i64) -> Option<Command> {
+    pub fn observe(
+        &mut self,
+        generation: u64,
+        speed: f64,
+        elapsed_s: Option<u32>,
+        mono: i64,
+    ) -> Option<Command> {
         let previous = self.fresh_speed.replace((generation, speed, mono));
+        let first = previous.is_none_or(|(g, _, _)| g != generation);
         if speed < 1.0 && self.selected_speed.is_some_and(|(g, _, _)| g == generation) {
             self.discard_speeds();
         }
@@ -263,7 +279,8 @@ impl<W: PendingWrite> Controls<W> {
                 && p.transaction.confirmed(generation, mono, speed)
         });
         // A stop-to-moving change with no app Start in flight was started
-        // elsewhere. Reconnecting to a moving belt has no stopped sample.
+        // elsewhere. Reconnecting to a moving belt has no stopped sample and,
+        // past the first seconds of a workout, no fresh elapsed counter.
         let recent = |evidence: Option<(u64, i64)>, at_least: i64| {
             evidence.is_some_and(|(g, t)| {
                 g == generation
@@ -280,15 +297,26 @@ impl<W: PendingWrite> Controls<W> {
         } else {
             None
         };
-        let external =
-            self.exchange.is_none() && speed >= 1.0 && (recent(stopped, 1) || recent(status, 0));
+        let fresh_counter = first
+            && elapsed_s.is_some_and(|e| e <= FRESH_START_ELAPSED_S)
+            && (speed * 10.0).round() == f64::from(PAD_START_SPEED);
+        let external = self.exchange.is_none()
+            && speed >= 1.0
+            && (recent(stopped, 1) || recent(status, 0) || fresh_counter);
         if let Some(target) = self.start_speed.target
             && (started || (external && self.start_speed.remote))
         {
+            // The pad's elapsed counter already measures motion before this
+            // connection, so only the rest of the settle time remains.
+            let moved = if fresh_counter {
+                i64::from(elapsed_s.unwrap_or(0)).saturating_mul(1_000_000_000)
+            } else {
+                0
+            };
             self.pending_start = Some(PendingStart {
                 generation,
                 target,
-                due: mono.saturating_add(START_SETTLE_NS),
+                due: mono.saturating_add((START_SETTLE_NS - moved).max(0)),
             });
         }
         if let Some(sent) = &self.speed_confirmation
@@ -383,12 +411,12 @@ mod tests {
     #[test]
     fn speed_adjustments_need_fresh_moving_telemetry_but_do_not_wait_for_settling() {
         let mut c = controls();
-        c.observe(7, 3.0, 0);
+        c.observe(7, 3.0, None, 0);
         assert!(
             c.prepare(Command::Increase, 7, Some(7), true, false, 1)
                 .is_ok()
         );
-        c.observe(7, 3.0, 1_000_000_000);
+        c.observe(7, 3.0, None, 1_000_000_000);
         assert_eq!(
             c.prepare(Command::Increase, 7, Some(7), true, false, 1_000_000_001)
                 .unwrap()
@@ -399,7 +427,7 @@ mod tests {
             c.prepare(Command::Decrease, 7, Some(7), true, false, 4_000_000_000)
                 .is_err()
         );
-        c.observe(7, 3.1, 2_000_000_000);
+        c.observe(7, 3.1, None, 2_000_000_000);
         assert_eq!(
             c.prepare(Command::Increase, 7, Some(7), true, false, 2_000_000_001)
                 .unwrap()
@@ -414,7 +442,7 @@ mod tests {
             c.prepare(Command::StartResume, 7, Some(7), true, false, 0)
                 .is_ok()
         );
-        c.observe(7, 2.0, 1);
+        c.observe(7, 2.0, None, 1);
         assert!(
             c.prepare(Command::StartResume, 7, Some(7), true, false, 2)
                 .unwrap_err()
@@ -456,10 +484,10 @@ mod tests {
             write: None,
             written: true,
         });
-        assert_eq!(c.observe(8, 0.0, 3), None);
+        assert_eq!(c.observe(8, 0.0, None, 3), None);
         assert!(c.exchange.is_some());
-        assert_eq!(c.observe(7, 1.0, 4), None);
-        assert_eq!(c.observe(7, 0.0, 5), Some(Command::Pause));
+        assert_eq!(c.observe(7, 1.0, None, 4), None);
+        assert_eq!(c.observe(7, 0.0, None, 5), Some(Command::Pause));
         assert!(c.exchange.is_none());
     }
     fn click(c: &mut Controls<Write>, command: Command, now: i64) {
@@ -469,7 +497,7 @@ mod tests {
     #[test]
     fn clicks_accumulate_absolute_targets_in_order_before_replies_or_motion() {
         let mut c = controls();
-        c.observe(7, 3.0, 0);
+        c.observe(7, 3.0, None, 0);
         for command in [Command::Increase, Command::Increase, Command::Decrease] {
             click(&mut c, command, 1);
         }
@@ -490,28 +518,28 @@ mod tests {
         let mut sent = t;
         sent.speed_written(6);
         c.speed_confirmation = Some(sent);
-        assert_eq!(c.observe(7, 3.2, 7), None); // older target cannot clear the latest selection
+        assert_eq!(c.observe(7, 3.2, None, 7), None); // older target cannot clear the latest selection
         c.discard_speeds();
         assert_eq!(c.adjustable_speed(7, 8), Some(3.2));
         click(&mut c, Command::Increase, 9);
         let mut sent = c.next_speed(Some(7), 10).unwrap().unwrap();
         sent.speed_written(11);
         c.speed_confirmation = Some(sent);
-        assert_eq!(c.observe(7, 3.3, 12), Some(Command::Increase));
+        assert_eq!(c.observe(7, 3.3, None, 12), Some(Command::Increase));
         assert!(c.selected_speed.is_none());
     }
     #[test]
     fn queued_clicks_expire_on_stale_telemetry_generation_pause_and_disconnect() {
         for (generation, now) in [(Some(8), 2), (None, 2), (Some(7), 3_000_000_001)] {
             let mut c = controls();
-            c.observe(7, 3.0, 0);
+            c.observe(7, 3.0, None, 0);
             click(&mut c, Command::Increase, 1);
             assert!(c.next_speed(generation, now).is_err());
             assert!(c.selected_speed.is_none());
             assert!(c.next_speed(Some(7), now).unwrap().is_none());
         }
         let mut c = controls();
-        c.observe(7, 3.0, 0);
+        c.observe(7, 3.0, None, 0);
         click(&mut c, Command::Increase, 1);
         c.pause_requested = true;
         assert!(c.next_speed(Some(7), 2).unwrap().is_none());
@@ -520,10 +548,10 @@ mod tests {
                 .is_err()
         );
         c.pause_requested = false;
-        c.observe(7, 0.0, 3);
+        c.observe(7, 0.0, None, 3);
         assert!(c.next_speed(Some(7), 4).unwrap().is_none());
         assert_eq!(c.adjustable_speed(7, 4), None);
-        c.observe(7, 3.0, 5);
+        c.observe(7, 3.0, None, 5);
         click(&mut c, Command::Increase, 6);
         c.reset();
         assert!(c.next_speed(Some(7), 7).unwrap().is_none());
@@ -531,7 +559,7 @@ mod tests {
     #[test]
     fn queue_is_bounded_and_pause_clears_it_while_a_speed_write_is_inflight() {
         let mut c = controls();
-        c.observe(7, 3.0, 0);
+        c.observe(7, 3.0, None, 0);
         let t = c
             .prepare(Command::Increase, 7, Some(7), true, false, 1)
             .unwrap();
@@ -577,9 +605,9 @@ mod tests {
     #[test]
     fn app_start_sends_one_absolute_start_speed_after_settled_motion() {
         let mut c = with_start(Some(30), false);
-        c.observe(7, 0.0, 0);
+        c.observe(7, 0.0, None, 0);
         started(&mut c, 7, 0);
-        assert_eq!(c.observe(7, 1.0, 3), Some(Command::StartResume));
+        assert_eq!(c.observe(7, 1.0, None, 3), Some(Command::StartResume));
         assert_eq!(
             c.pending_start,
             Some(PendingStart {
@@ -588,10 +616,10 @@ mod tests {
                 due: 3 + START_SETTLE_NS
             })
         );
-        c.observe(7, 1.0, S);
+        c.observe(7, 1.0, None, S);
         assert!(c.take_start(Some(7), S).unwrap().is_none()); // still settling
         assert!(c.pending_start.is_some());
-        c.observe(7, 1.0, 2 * S + 3);
+        c.observe(7, 1.0, None, 2 * S + 3);
         let t = c.take_start(Some(7), 2 * S + 3).unwrap().unwrap();
         assert_eq!(t.command(), Command::SetSpeed(30));
         assert_eq!(t.target(), Some(3.0));
@@ -599,29 +627,29 @@ mod tests {
         assert!(c.take_start(Some(7), 2 * S + 4).unwrap().is_none()); // once only
         // Without a configured target the pad's own start speed is left alone.
         let mut c = with_start(None, true);
-        c.observe(7, 0.0, 0);
+        c.observe(7, 0.0, None, 0);
         started(&mut c, 7, 0);
-        c.observe(7, 1.0, 3);
+        c.observe(7, 1.0, None, 3);
         assert!(c.pending_start.is_none());
         c.exchange = None;
-        c.observe(7, 0.0, 4);
-        c.observe(7, 1.0, 5);
+        c.observe(7, 0.0, None, 4);
+        c.observe(7, 1.0, None, 5);
         assert!(c.pending_start.is_none());
     }
     #[test]
     fn remote_start_needs_the_setting_and_a_recent_stopped_sample_in_this_connection() {
         let mut c = with_start(Some(25), false);
-        c.observe(7, 0.0, 0);
-        c.observe(7, 1.0, S);
+        c.observe(7, 0.0, None, 0);
+        c.observe(7, 1.0, None, S);
         assert!(c.pending_start.is_none()); // remote override off
         let mut c = with_start(Some(25), true);
-        c.observe(7, 0.0, 0);
-        c.observe(7, 1.0, S);
+        c.observe(7, 0.0, None, 0);
+        c.observe(7, 1.0, None, S);
         assert_eq!(c.pending_start.map(|p| p.target), Some(25));
         // Reconnect while walking: no stopped sample, never a speed command.
         let mut c = with_start(Some(25), true);
-        c.observe(8, 2.0, 0);
-        c.observe(8, 2.0, S);
+        c.observe(8, 2.0, None, 0);
+        c.observe(8, 2.0, None, S);
         assert!(c.pending_start.is_none());
         for (previous, at) in [
             ((7, 0.0, 0), REMOTE_STOPPED_NS + 1), // stopped evidence too old
@@ -631,31 +659,31 @@ mod tests {
         ] {
             let mut c = with_start(Some(25), true);
             c.fresh_speed = Some(previous);
-            c.observe(7, 1.0, at);
+            c.observe(7, 1.0, None, at);
             assert!(c.pending_start.is_none(), "{previous:?} {at}");
         }
         // Moving with an unrelated exchange in flight is not a remote start.
         let mut c = with_start(Some(25), true);
-        c.observe(7, 0.0, 0);
+        c.observe(7, 0.0, None, 0);
         c.exchange = Some(Exchange {
             transaction: Transaction::new(Command::Pause, None, 1, 7, 0).unwrap(),
             write: None,
             written: false,
         });
-        c.observe(7, 1.0, S);
+        c.observe(7, 1.0, None, S);
         assert!(c.pending_start.is_none());
     }
     fn pending(c: &mut Controls<Write>) {
-        c.observe(7, 0.0, 0);
-        c.observe(7, 1.0, S);
-        c.observe(7, 1.0, 3 * S);
+        c.observe(7, 0.0, None, 0);
+        c.observe(7, 1.0, None, S);
+        c.observe(7, 1.0, None, 3 * S);
         assert!(c.pending_start.is_some());
     }
     #[test]
     fn stop_pause_clicks_and_reconnect_cancel_the_start_speed_without_a_write() {
         let mut c = with_start(Some(30), true);
         pending(&mut c);
-        c.observe(7, 0.0, 3 * S + 1);
+        c.observe(7, 0.0, None, 3 * S + 1);
         assert!(c.pending_start.is_none());
         let mut c = with_start(Some(30), true);
         pending(&mut c);
@@ -722,17 +750,17 @@ mod tests {
         c.countdown(7, 0);
         c.countdown(7, 3 * S);
         c.machine_started(7, 3 * S + 50);
-        c.observe(7, 1.0, 3 * S + 200);
+        c.observe(7, 1.0, None, 3 * S + 200);
         assert_eq!(c.pending_start.map(|p| p.target), Some(25));
         // Used once: later readings do not re-arm it.
         c.pending_start = None;
-        c.observe(7, 1.0, 4 * S);
+        c.observe(7, 1.0, None, 4 * S);
         assert!(c.pending_start.is_none());
         // The remote option is required.
         let mut c = with_start(Some(25), false);
         c.countdown(7, 0);
         c.machine_started(7, 1);
-        c.observe(7, 1.0, 2);
+        c.observe(7, 1.0, None, 2);
         assert!(c.pending_start.is_none());
         for (countdown, started, moving) in [
             (None, 0, S),         // started status without a countdown
@@ -745,7 +773,7 @@ mod tests {
                 c.countdown(g, t);
             }
             c.machine_started(7, started);
-            c.observe(7, 1.0, moving);
+            c.observe(7, 1.0, None, moving);
             assert!(
                 c.pending_start.is_none(),
                 "{countdown:?} {started} {moving}"
@@ -755,8 +783,8 @@ mod tests {
         let mut c = with_start(Some(25), true);
         c.countdown(7, 0);
         c.machine_started(7, 1);
-        c.observe(7, 0.0, 2);
-        c.observe(7, 1.0, S);
+        c.observe(7, 0.0, None, 2);
+        c.observe(7, 1.0, None, S);
         assert!(c.pending_start.is_some());
         // An app Start in flight owns its own start; reconnect clears evidence.
         let mut c = with_start(Some(25), true);
@@ -764,13 +792,83 @@ mod tests {
         c.countdown(7, 1);
         c.machine_started(7, 2);
         c.exchange = None;
-        c.observe(7, 1.0, 3);
+        c.observe(7, 1.0, None, 3);
         assert!(c.pending_start.is_none());
         let mut c = with_start(Some(25), true);
         c.countdown(7, 0);
         c.machine_started(7, 1);
         c.reset();
-        c.observe(7, 1.0, 2);
+        c.observe(7, 1.0, None, 2);
+        assert!(c.pending_start.is_none());
+    }
+
+    #[test]
+    fn first_moving_sample_with_a_fresh_elapsed_counter_is_a_remote_start() {
+        // Owner record: Start pressed while connecting; the first reading on
+        // the connection was already 1.0 km/h with 2 s elapsed. That motion
+        // already covers the settle time, so the write is due at once.
+        let mut c = with_start(Some(30), true);
+        c.observe(7, 1.0, Some(2), 5 * S);
+        assert_eq!(
+            c.pending_start,
+            Some(PendingStart {
+                generation: 7,
+                target: 30,
+                due: 5 * S
+            })
+        );
+        let t = c.take_start(Some(7), 5 * S).unwrap().unwrap();
+        assert_eq!(t.command(), Command::SetSpeed(30));
+        // Later readings on the same connection never re-arm it.
+        c.observe(7, 1.0, Some(3), 6 * S);
+        assert!(c.pending_start.is_none());
+        // Less elapsed motion leaves only the rest of the settle time.
+        for (elapsed, due) in [(0, START_SETTLE_NS), (1, START_SETTLE_NS - S)] {
+            let mut c = with_start(Some(30), true);
+            c.observe(7, 1.0, Some(elapsed), 0);
+            assert_eq!(c.pending_start.map(|p| p.due), Some(due), "{elapsed}");
+        }
+        // Other evidence still waits the full settle time after the reading.
+        let mut c = with_start(Some(30), true);
+        c.observe(7, 0.0, Some(0), 0);
+        c.observe(7, 1.0, Some(1), S);
+        assert_eq!(c.pending_start.map(|p| p.due), Some(S + START_SETTLE_NS));
+        // A new connection's first reading is evaluated afresh. Owner record:
+        // a reconnect after the pad dropped first read 1.0 km/h at 7 s.
+        c.pending_start = None;
+        c.observe(8, 1.0, Some(7), 2 * S);
+        assert_eq!(
+            c.pending_start.map(|p| (p.generation, p.due)),
+            Some((8, 2 * S))
+        );
+        c.observe(9, 1.0, Some(FRESH_START_ELAPSED_S), 3 * S);
+        assert_eq!(c.pending_start.map(|p| p.generation), Some(9));
+        for (remote, speed, elapsed) in [
+            (false, 1.0, Some(2)),                        // remote option off
+            (true, 1.0, Some(FRESH_START_ELAPSED_S + 1)), // workout already running
+            (true, 1.0, None),                            // no counter
+            (true, 0.0, Some(0)),                         // not moving
+            (true, 0.5, Some(1)),                         // below the speed range
+            (true, 1.1, Some(4)),                         // already changed on the remote
+            (true, 2.5, Some(2)),                         // already changed on the remote
+        ] {
+            let mut c = with_start(Some(30), remote);
+            c.observe(7, speed, elapsed, 0);
+            assert!(c.pending_start.is_none(), "{remote} {speed} {elapsed:?}");
+        }
+        // A resumed belt keeps its counter, and an exchange in flight owns
+        // the start.
+        let mut c = with_start(Some(30), true);
+        c.observe(7, 2.0, Some(1006), 0);
+        c.observe(7, 2.0, Some(1007), S);
+        assert!(c.pending_start.is_none());
+        let mut c = with_start(Some(30), true);
+        c.exchange = Some(Exchange {
+            transaction: Transaction::new(Command::Pause, None, 1, 7, 0).unwrap(),
+            write: None,
+            written: false,
+        });
+        c.observe(7, 1.0, Some(2), 0);
         assert!(c.pending_start.is_none());
     }
 }

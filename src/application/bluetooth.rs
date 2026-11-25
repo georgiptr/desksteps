@@ -220,20 +220,6 @@ impl BluetoothLink {
         )?;
         session.SetMaintainConnection(true)?;
         link.session = Some(session);
-        let tx_lost = tx.clone();
-        let overflow_lost = overflow.clone();
-        link.status_token =
-            Some(link.device.ConnectionStatusChanged(&TypedEventHandler::<
-                BluetoothLEDevice,
-                windows::core::IInspectable,
-            >::new(move |sender, _| {
-                if let Some(sender) = sender.as_ref()
-                    && sender.ConnectionStatus()? == BluetoothConnectionStatus::Disconnected
-                {
-                    enqueue(&tx_lost, &overflow_lost, DeviceEvent::Lost(generation));
-                }
-                Ok(())
-            }))?);
         let result = wait(
             link.device
                 .GetGattServicesWithCacheModeAsync(BluetoothCacheMode::Uncached)?,
@@ -280,6 +266,25 @@ impl BluetoothLink {
                     "Missing supplement handshake characteristic",
                 )
             })?;
+        // Watch for disconnects only from here. A drop during discovery, which
+        // the owner's pad showed once while booting, leaves nothing stale: the
+        // maintained session reconnects, and the subscriptions and handshake
+        // below happen afterwards. A drop from here on loses them, so it ends
+        // the link. A link that stays down fails the first subscription.
+        let tx_lost = tx.clone();
+        let overflow_lost = overflow.clone();
+        link.status_token =
+            Some(link.device.ConnectionStatusChanged(&TypedEventHandler::<
+                BluetoothLEDevice,
+                windows::core::IInspectable,
+            >::new(move |sender, _| {
+                if let Some(sender) = sender.as_ref()
+                    && sender.ConnectionStatus()? == BluetoothConnectionStatus::Disconnected
+                {
+                    enqueue(&tx_lost, &overflow_lost, DeviceEvent::Lost(generation));
+                }
+                Ok(())
+            }))?);
         let (reply_tx, reply_rx) = mpsc::sync_channel(1);
         let mut required_treadmill = false;
         let mut required_supplement = false;

@@ -152,6 +152,18 @@ impl Runtime<'_> {
                     }
                     pad.lock().unwrap().remote_start();
                 }
+                SimAction::RemoteStartWhileConnecting => {
+                    if pad.lock().unwrap().speed > 0.0 {
+                        return Err("Pause the synthetic belt first".into());
+                    }
+                    if self.link.is_some() {
+                        let generation = self.connection.generation;
+                        self.device_event(DeviceEvent::Lost(generation))?;
+                    }
+                    pad.lock().unwrap().remote_start_unobserved();
+                    self.set_automatic_connection(true)?;
+                    self.sim_connect()?;
+                }
                 SimAction::Malformed => {
                     self.sim_raw(vec![0, 0, 0], protocol::TREADMILL)?;
                 }
@@ -574,6 +586,48 @@ mod tests {
             assert_eq!(speed(r), 2.5);
             // No earlier app command on this connection: Request Control first.
             assert_eq!(automatic_writes(r), [vec![0], vec![2, 0xfa, 0]]);
+        });
+    }
+    #[test]
+    fn remote_start_while_connecting_uses_the_fresh_elapsed_counter() {
+        with_simulator(|r| {
+            r.controls.start_speed = super::super::super::StartSpeed {
+                target: Some(30),
+                remote: true,
+            };
+            // Owner record: Start pressed before the connection subscribed, so
+            // the countdown was missed and the first reading was already moving.
+            r.simulator_action(SimAction::RemoteStartWhileConnecting)
+                .unwrap();
+            assert!(r.link.is_some());
+            settle(r);
+            assert_eq!(speed(r), 3.0);
+            assert_eq!(automatic_writes(r), [vec![0], vec![2, 0x2c, 1]]);
+            // The same workout found again after its first seconds is left alone.
+            r.fast_forward(i64::from(
+                super::super::super::controls::FRESH_START_ELAPSED_S,
+            ))
+            .unwrap();
+            r.simulator_action(SimAction::Disconnect).unwrap();
+            r.simulator.as_ref().unwrap().lock().unwrap().speed = 1.0;
+            r.simulator_action(SimAction::Connect).unwrap();
+            settle(r);
+            assert_eq!(speed(r), 1.0);
+            assert_eq!(automatic_writes(r).len(), 2);
+            // It needs a stopped belt and also works from a disconnected pad.
+            assert!(
+                r.simulator_action(SimAction::RemoteStartWhileConnecting)
+                    .is_ok()
+            ); // reported, not fatal
+            assert_eq!(automatic_writes(r).len(), 2);
+            pause(r);
+            r.simulator_action(SimAction::Disconnect).unwrap();
+            r.simulator_action(SimAction::RemoteStartWhileConnecting)
+                .unwrap();
+            settle(r);
+            assert_eq!(speed(r), 3.0);
+            // A new connection requests control again before Set speed.
+            assert_eq!(automatic_writes(r)[2..], [vec![0], vec![2, 0x2c, 1]]);
         });
     }
     #[test]

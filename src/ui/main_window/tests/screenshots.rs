@@ -386,6 +386,18 @@ fn native_ui_screenshots_of_targets_settings_and_calories() {
             }
         }
         SendMessageW(window, WM_CLOSE, None, None);
+        // The development-only Simulator panel has a fixed size.
+        let (worker, _commands) = crate::application::testing::inert_worker(View {
+            development: true,
+            no_bluetooth: true,
+            ..Default::default()
+        });
+        let simulator = crate::ui::simulator::Handle::default();
+        simulator.open(owner, &worker).unwrap();
+        let simulator_window = simulator.window().unwrap();
+        capture(simulator_window, &folder.join("Simulator.bmp"));
+        simulator.close();
+        worker.join.join().unwrap();
         let _ = DestroyWindow(owner);
         SetThreadDpiAwarenessContext(previous_dpi);
     }

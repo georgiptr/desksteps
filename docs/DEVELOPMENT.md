@@ -59,8 +59,9 @@ with the stable app.
 
 The panel supports disconnect/reconnect, synthetic discovery, telemetry silence,
 rejected commands, two-second response delays, missing replies, failed writes,
-accepted commands without measured motion, malformed packets and step-counter
-resets. Fault buttons arm the next command transaction. **Five-minute pause**
+accepted commands without measured motion, remote starts (with the countdown,
+or while connecting so only the fresh elapsed counter shows the start),
+malformed packets and step-counter resets. Fault buttons arm the next command transaction. **Five-minute pause**
 and **Cross local midnight** advance a development-only virtual clock, preserving
 the normal five-minute session rule and day-allocation logic. Time scenarios
 require a connection and no pending command; midnight starts a synthetic

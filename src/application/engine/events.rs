@@ -129,7 +129,9 @@ impl Runtime<'_> {
                 }
                 if let Some(sample) = sample {
                     if let Some(speed) = sample.speed_kmh {
-                        let _ = self.controls.observe(raw_gen, speed, mono);
+                        let _ = self
+                            .controls
+                            .observe(raw_gen, speed, sample.elapsed_s, mono);
                     }
                     self.telemetry_watch.received(raw_gen);
                     let mut v = self.view.lock().unwrap();

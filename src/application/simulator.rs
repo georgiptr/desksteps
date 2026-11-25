@@ -16,6 +16,7 @@ pub(crate) enum SimAction {
     FailWrite,
     NoMotionNext,
     RemoteStart,
+    RemoteStartWhileConnecting,
     Malformed,
     ResetCounter,
     PauseFiveMinutes,
@@ -34,6 +35,10 @@ pub(crate) const ACTIONS: &[(SimAction, &str)] = &[
     (SimAction::FailWrite, "Fail next write"),
     (SimAction::NoMotionNext, "Accept without motion"),
     (SimAction::RemoteStart, "Start from remote (1.0)"),
+    (
+        SimAction::RemoteStartWhileConnecting,
+        "Start from remote while connecting",
+    ),
     (SimAction::Malformed, "Malformed packet"),
     (SimAction::ResetCounter, "Reset step counter"),
     (SimAction::PauseFiveMinutes, "Five-minute pause"),
@@ -100,6 +105,12 @@ impl Simulator {
             }
             self.raw.push_back((MACHINE_STATUS.into(), vec![4]));
         }
+    }
+    /// A fresh workout started from the remote before a connection subscribed:
+    /// the countdown is missed and the pad's elapsed counter restarts.
+    pub fn remote_start_unobserved(&mut self) {
+        self.speed = 1.0;
+        self.elapsed = 0;
     }
     pub fn write(&mut self, frame: &[u8], now: Instant) -> Result<(), String> {
         let opcode = *frame.first().ok_or("Empty synthetic command")?;
