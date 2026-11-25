@@ -368,6 +368,7 @@ pub fn run(
         windows::Win32::System::RemoteDesktop::WTSRegisterSessionNotification(window, 0)
             .map_err(|e| e.to_string())?;
         let smoke = options.smoke_seconds;
+        crate::ui::native::set_quiet(smoke.is_some());
         let notification_window = window.0 as isize;
         context.worker = Some(application::start(options, move || {
             let _ = PostMessageW(

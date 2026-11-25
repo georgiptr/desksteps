@@ -89,10 +89,7 @@ impl Handle {
         show: SHOW_WINDOW_CMD,
     ) -> Result<(), String> {
         if let Some(window) = self.window() {
-            unsafe {
-                let _ = ShowWindow(window, SW_RESTORE);
-                let _ = SetForegroundWindow(window);
-            }
+            unsafe { crate::ui::native::present(window, SW_RESTORE) };
             return Ok(());
         }
         let window = unsafe {
@@ -384,14 +381,15 @@ unsafe fn create_with_show(
         };
         let _ = AdjustWindowRectExForDpi(&mut outer, style, false, WS_EX_APPWINDOW, scale);
         let title = crate::ui::native::wide(crate::identity::title(development));
+        let (x, y) = crate::ui::native::origin();
         // WM_NCCREATE takes ownership; WM_NCDESTROY releases the state.
         let result = CreateWindowExW(
             WS_EX_APPWINDOW,
             w!("DeskStepsMain"),
             PCWSTR(title.as_ptr()),
             style,
-            CW_USEDEFAULT,
-            CW_USEDEFAULT,
+            x,
+            y,
             outer.right - outer.left,
             outer.bottom - outer.top,
             Some(owner),
@@ -410,11 +408,9 @@ unsafe fn create_with_show(
             }
         };
         crate::ui::native::inherit_window_icons(window, owner);
-        let _ = ShowWindow(window, show);
+        crate::ui::native::reveal(window, show);
         let _ = UpdateWindow(window);
-        if show != SW_SHOWMINNOACTIVE {
-            let _ = SetForegroundWindow(window);
-        }
+        crate::ui::native::activate(window, show);
         Ok(window)
     }
 }
@@ -1140,6 +1136,7 @@ mod tests {
     }
     #[test]
     fn native_ui_main_window_skips_redundant_paints_but_updates_freshness_theme_and_forms() {
+        crate::ui::testing::hidden_desktop();
         let (sender, reader, raw, _rx) = channels(64, view());
         unsafe {
             let owner = owner();
@@ -1204,6 +1201,7 @@ mod tests {
     }
     #[test]
     fn native_ui_main_window_pages_resize_input_theme_and_close() {
+        crate::ui::testing::hidden_desktop();
         let (sender, reader, raw, rx) = channels(16, view());
         unsafe {
             let owner = owner();
@@ -1326,6 +1324,7 @@ mod tests {
     }
     #[test]
     fn native_ui_main_window_today_history_day_detail_and_keyboard_navigation() {
+        crate::ui::testing::hidden_desktop();
         let (sender, reader, raw, rx) = channels(64, view());
         unsafe {
             let owner = owner();
@@ -1479,6 +1478,8 @@ mod tests {
     }
     fn answer_dialog(title: &'static str, button: usize) -> std::thread::JoinHandle<bool> {
         std::thread::spawn(move || unsafe {
+            // The dialog is only visible from the private test desktop.
+            crate::ui::testing::hidden_desktop();
             let t = crate::ui::native::wide(title);
             for _ in 0..100 {
                 if let Ok(h) = FindWindowW(w!("#32770"), PCWSTR(t.as_ptr())) {
@@ -1492,6 +1493,7 @@ mod tests {
     }
     #[test]
     fn native_ui_main_window_opens_unfocused_and_movement_controls_never_take_initial_focus() {
+        crate::ui::testing::hidden_desktop();
         let (sender, reader, _raw, rx) = channels(16, view());
         unsafe {
             let owner = owner();
@@ -1548,6 +1550,7 @@ mod tests {
     }
     #[test]
     fn native_ui_main_window_targets_form_validates_inline_confirms_and_survives_close_in_modal() {
+        crate::ui::testing::hidden_desktop();
         let (sender, reader, raw, rx) = channels(32, view());
         let spare = sender.clone();
         unsafe {
@@ -1643,6 +1646,7 @@ mod tests {
     }
     #[test]
     fn native_ui_main_window_minimize_restore_and_close_follow_preferences() {
+        crate::ui::testing::hidden_desktop();
         let (sender, reader, raw, _rx) = channels(256, view());
         unsafe {
             let owner = owner();
@@ -1691,6 +1695,7 @@ mod tests {
     }
     #[test]
     fn native_ui_main_window_settings_shortcuts_step_and_device_controls() {
+        crate::ui::testing::hidden_desktop();
         let mut v = view();
         v.shortcuts.bindings[0] = "Ctrl+Alt+P".into();
         v.candidates = vec![crate::application::Candidate {
@@ -1840,6 +1845,7 @@ mod tests {
     }
     #[test]
     fn native_ui_main_window_paints_every_screen_in_every_theme_and_scale() {
+        crate::ui::testing::hidden_desktop();
         let (sender, reader, raw, _rx) = channels(64, view());
         raw.lock().unwrap().totals.day = "2026-10-23".into();
         raw.lock().unwrap().dashboard = Some(dash("2026-10-23", 30).into());
@@ -1898,6 +1904,7 @@ mod tests {
     }
     #[test]
     fn native_ui_main_window_automation_invoke_submits_unknown_start_and_keeps_pause_available() {
+        crate::ui::testing::hidden_desktop();
         // Start state unknown: the pad is connected but its belt state is not.
         let (sender, reader, _raw, rx) = channels(
             16,
@@ -1977,6 +1984,7 @@ mod tests {
     }
     #[test]
     fn native_ui_main_window_handle_reuses_and_closes_the_window() {
+        crate::ui::testing::hidden_desktop();
         let (sender, reader, _raw, rx) = channels(16, view());
         unsafe {
             let owner = owner();

@@ -34,10 +34,7 @@ impl Handle {
             return Ok(());
         }
         if let Some(window) = self.window() {
-            unsafe {
-                let _ = ShowWindow(window, SW_RESTORE);
-                let _ = SetForegroundWindow(window);
-            }
+            unsafe { crate::ui::native::present(window, SW_RESTORE) };
             return Ok(());
         }
         unsafe {
@@ -72,13 +69,14 @@ impl Handle {
                 "{} — Simulator",
                 crate::identity::DEVELOPMENT_TITLE
             ));
+            let (x, y) = crate::ui::native::origin();
             let window = CreateWindowExW(
                 WS_EX_CONTROLPARENT,
                 w!("DeskStepsSimulator"),
                 PCWSTR(title.as_ptr()),
                 style,
-                CW_USEDEFAULT,
-                CW_USEDEFAULT,
+                x,
+                y,
                 bounds.right - bounds.left,
                 bounds.bottom - bounds.top,
                 Some(owner),
@@ -94,8 +92,7 @@ impl Handle {
             })?;
             self.0.set(Some(window));
             crate::ui::native::inherit_window_icons(window, owner);
-            let _ = ShowWindow(window, SW_SHOW);
-            let _ = SetForegroundWindow(window);
+            crate::ui::native::present(window, SW_SHOW);
         }
         Ok(())
     }
@@ -269,6 +266,7 @@ mod tests {
     use super::*;
     #[test]
     fn native_ui_simulator_is_development_only_and_buttons_dispatch_worker_requests() {
+        crate::ui::testing::hidden_desktop();
         unsafe {
             let owner = CreateWindowExW(
                 WINDOW_EX_STYLE(0),

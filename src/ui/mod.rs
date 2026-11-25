@@ -8,4 +8,6 @@ pub(crate) mod main_window;
 pub(crate) mod model;
 pub(crate) mod native;
 pub(crate) mod simulator;
+#[cfg(test)]
+pub(crate) mod testing;
 pub(crate) mod tray;

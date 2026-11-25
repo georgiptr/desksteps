@@ -407,6 +407,7 @@ mod tests {
     }
     #[test]
     fn native_ui_access_provider_exposes_names_state_navigation_and_posts_invocations() {
+        crate::ui::testing::hidden_desktop();
         unsafe {
             let window = CreateWindowExW(
                 WINDOW_EX_STYLE(0),

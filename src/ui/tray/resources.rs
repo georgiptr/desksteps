@@ -41,6 +41,7 @@ mod tests {
     }
     #[test]
     fn native_ui_window_owner_closes_its_window_when_setup_unwinds() {
+        crate::ui::testing::hidden_desktop();
         unsafe {
             let window = CreateWindowExW(
                 WINDOW_EX_STYLE(0),

@@ -5,12 +5,59 @@ use windows::{
         Foundation::{HWND, LPARAM, WPARAM},
         Graphics::Gdi::{DeleteObject, HFONT},
         UI::WindowsAndMessaging::{
-            GetWindowTextLengthW, GetWindowTextW, HICON, ICON_BIG, ICON_SMALL, SendMessageW,
-            SetWindowTextW, WM_GETICON, WM_SETICON,
+            CW_USEDEFAULT, GetSystemMetrics, GetWindowTextLengthW, GetWindowTextW, HICON, ICON_BIG,
+            ICON_SMALL, SHOW_WINDOW_CMD, SM_CXVIRTUALSCREEN, SM_XVIRTUALSCREEN, SW_SHOWMINNOACTIVE,
+            SW_SHOWNOACTIVATE, SendMessageW, SetForegroundWindow, SetWindowTextW, ShowWindow,
+            WM_GETICON, WM_SETICON,
         },
     },
     core::PCWSTR,
 };
+thread_local! {
+    static QUIET: Cell<bool> = const { Cell::new(false) };
+}
+/// Smoke runs open real windows beyond every monitor and never activate them.
+pub(crate) fn set_quiet(quiet: bool) {
+    QUIET.with(|q| q.set(quiet));
+}
+fn quiet() -> bool {
+    QUIET.with(Cell::get)
+}
+/// Where a new top-level window is created.
+pub(super) fn origin() -> (i32, i32) {
+    if !quiet() {
+        return (CW_USEDEFAULT, CW_USEDEFAULT);
+    }
+    let right =
+        unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) + GetSystemMetrics(SM_CXVIRTUALSCREEN) };
+    (right + 100, 0)
+}
+/// Shows a top-level window, and activates it unless this is a smoke run.
+pub(super) unsafe fn present(window: HWND, show: SHOW_WINDOW_CMD) {
+    unsafe {
+        reveal(window, show);
+        activate(window, show);
+    }
+}
+/// Shows a top-level window without activating it during a smoke run.
+pub(super) unsafe fn reveal(window: HWND, show: SHOW_WINDOW_CMD) {
+    let show = if quiet() && show != SW_SHOWMINNOACTIVE {
+        SW_SHOWNOACTIVATE
+    } else {
+        show
+    };
+    unsafe {
+        let _ = ShowWindow(window, show);
+    }
+}
+/// Brings a shown window forward, except for minimized opens and smoke runs.
+pub(super) unsafe fn activate(window: HWND, show: SHOW_WINDOW_CMD) {
+    if !quiet() && show != SW_SHOWMINNOACTIVE {
+        unsafe {
+            let _ = SetForegroundWindow(window);
+        }
+    }
+}
 pub(super) fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(Some(0)).collect()
 }

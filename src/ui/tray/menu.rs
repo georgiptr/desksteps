@@ -172,6 +172,7 @@ mod tests {
 
     #[test]
     fn native_ui_device_choices_hide_after_selection_and_mark_only_the_saved_device() {
+        crate::ui::testing::hidden_desktop();
         // Inspect real Win32 menus, using synthetic snapshots and no transport.
         for addresses in [&[][..], &[1][..], &[2][..], &[1, 2][..]] {
             for selected in [None, Some(1), Some(2), Some(3)] {
@@ -224,6 +225,7 @@ mod tests {
 
     #[test]
     fn native_ui_scan_choose_rescan_dispatch_preserves_current_connection_and_menu_addresses() {
+        crate::ui::testing::hidden_desktop();
         let (worker, commands) = application::testing::inert_worker(devices(Some(3), &[1, 2]));
         let context = Context {
             worker: Some(worker),
@@ -304,6 +306,7 @@ mod tests {
 
     #[test]
     fn native_ui_tray_menu_labels_checkbox_and_disconnect_follow_snapshot() {
+        crate::ui::testing::hidden_desktop();
         // Synthetic snapshots only: no worker or Bluetooth adapter is created.
         for connected in [false, true] {
             for automatic_connection in [false, true] {

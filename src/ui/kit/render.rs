@@ -451,6 +451,7 @@ mod tests {
     use super::*;
     #[test]
     fn native_ui_shared_renderers_recover_independent_targets_and_release_the_last_owner() {
+        crate::ui::testing::hidden_desktop();
         use windows::{Win32::UI::WindowsAndMessaging::*, core::w};
         unsafe {
             let window = || {

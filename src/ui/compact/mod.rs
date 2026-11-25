@@ -125,8 +125,7 @@ impl Handle {
         if let Some(window) = self.window() {
             unsafe {
                 if !IsWindowVisible(window).as_bool() || IsIconic(window).as_bool() {
-                    let _ = ShowWindow(window, SW_RESTORE);
-                    let _ = SetForegroundWindow(window);
+                    crate::ui::native::present(window, SW_RESTORE);
                 } else {
                     let _ = DestroyWindow(window);
                 }
@@ -287,13 +286,14 @@ unsafe fn create(
         };
         let _ = AdjustWindowRectExForDpi(&mut bounds, style, false, WS_EX_APPWINDOW, scale);
         let title = crate::ui::native::wide(crate::identity::title(development));
+        let (x, y) = crate::ui::native::origin();
         let result = CreateWindowExW(
             WS_EX_APPWINDOW,
             w!("DeskStepsCompact"),
             PCWSTR(title.as_ptr()),
             style,
-            CW_USEDEFAULT,
-            CW_USEDEFAULT,
+            x,
+            y,
             bounds.right - bounds.left,
             bounds.bottom - bounds.top,
             Some(owner),
@@ -312,8 +312,7 @@ unsafe fn create(
         };
         state.slot.set(Some(window));
         crate::ui::native::inherit_window_icons(window, owner);
-        let _ = ShowWindow(window, SW_SHOW);
-        let _ = SetForegroundWindow(window);
+        crate::ui::native::present(window, SW_SHOW);
         Ok(window)
     }
 }
@@ -690,6 +689,7 @@ mod tests {
     }
     #[test]
     fn native_ui_compact_minimize_restores_and_close_only_dismisses_remote() {
+        crate::ui::testing::hidden_desktop();
         let initial = View {
             window_behavior: crate::window_behavior::WindowBehavior {
                 start_minimized: true,
@@ -756,6 +756,7 @@ mod tests {
     }
     #[test]
     fn native_ui_compact_remote_pins_sends_commands_and_never_starts_focused() {
+        crate::ui::testing::hidden_desktop();
         let (sender, reader, raw, rx) = channels(
             16,
             View {

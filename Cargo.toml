@@ -36,6 +36,10 @@ windows = { version = "0.62.2", features = [
 windows-core = "0.62.2"
 windows-future = "0.3.2"
 
+[dev-dependencies]
+# Native UI tests run on a private desktop.
+windows = { version = "0.62.2", features = ["Win32_System_StationsAndDesktops"] }
+
 [profile.release]
 opt-level = "s"
 lto = true
