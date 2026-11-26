@@ -35,13 +35,37 @@ pub(crate) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS day_summaries(day TE
         sessions INTEGER NOT NULL, samples INTEGER NOT NULL, uncertain INTEGER NOT NULL, unassigned INTEGER NOT NULL,
         partial_sessions INTEGER NOT NULL, recovered_steps INTEGER NOT NULL, recovered_ms INTEGER NOT NULL,
         recovered_factor REAL, recovery_kcal_missing INTEGER NOT NULL, pad_total REAL, pad_incomplete INTEGER NOT NULL,
-        pad_recovered REAL, pad_recovery_missing INTEGER NOT NULL) WITHOUT ROWID;
+        pad_recovered REAL, pad_recovery_missing INTEGER NOT NULL, minor_gaps INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS session_summaries(day TEXT NOT NULL, session INTEGER NOT NULL,
         start TEXT NOT NULL, end TEXT NOT NULL, state TEXT NOT NULL, gap INTEGER NOT NULL,
         steps INTEGER NOT NULL, active_ms INTEGER NOT NULL, factor REAL NOT NULL, estimated_ms INTEGER NOT NULL,
         recovered_steps INTEGER NOT NULL, recovered_ms INTEGER NOT NULL, recovered_factor REAL,
         recovery_kcal_missing INTEGER NOT NULL, pad_total REAL, pad_incomplete INTEGER NOT NULL,
-        pad_recovered REAL, pad_recovery_missing INTEGER NOT NULL, PRIMARY KEY(day,session)) WITHOUT ROWID;";
+        pad_recovered REAL, pad_recovery_missing INTEGER NOT NULL, minor_gap INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY(day,session)) WITHOUT ROWID;";
+
+/// Adds summary columns introduced after the first compaction; earlier
+/// summaries keep the default, which leaves their gaps partial.
+pub(crate) fn upgrade(conn: &Connection) -> rusqlite::Result<()> {
+    for (table, column) in [
+        ("day_summaries", "minor_gaps"),
+        ("session_summaries", "minor_gap"),
+    ] {
+        let present: bool = conn.query_row(
+            &format!(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('{table}') WHERE name='{column}')"
+            ),
+            [],
+            |r| r.get(0),
+        )?;
+        if !present {
+            conn.execute_batch(&format!(
+                "ALTER TABLE {table} ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0"
+            ))?;
+        }
+    }
+    Ok(())
+}
 
 fn pad(r: &rusqlite::Row<'_>, at: usize) -> rusqlite::Result<PadCalories> {
     Ok(PadCalories {
@@ -72,7 +96,7 @@ impl Store {
             .query_row(
                 "SELECT steps,active_ms,factor,estimated_ms,sessions,samples,uncertain,unassigned,
                 partial_sessions,recovered_steps,recovered_ms,recovered_factor,recovery_kcal_missing,
-                pad_total,pad_incomplete,pad_recovered,pad_recovery_missing FROM day_summaries WHERE day=?1",
+                pad_total,pad_incomplete,pad_recovered,pad_recovery_missing,minor_gaps FROM day_summaries WHERE day=?1",
                 [day],
                 |r| {
                     Ok(DayFigures {
@@ -90,6 +114,7 @@ impl Store {
                             recovered_ms: r.get(10)?,
                             recovery_kcal_missing: r.get(12)?,
                             pad_calories: pad(r, 13)?,
+                            minor_gaps: r.get(17)?,
                             ..Default::default()
                         },
                         recovered_factor: r.get(11)?,
@@ -105,7 +130,7 @@ impl Store {
             .prepare(
                 "SELECT session,start,end,state,gap,steps,active_ms,factor,estimated_ms,recovered_steps,
                 recovered_ms,recovered_factor,recovery_kcal_missing,pad_total,pad_incomplete,pad_recovered,
-                pad_recovery_missing FROM session_summaries WHERE day=?1 ORDER BY start DESC,session DESC",
+                pad_recovery_missing,minor_gap FROM session_summaries WHERE day=?1 ORDER BY start DESC,session DESC",
             )
             .map_err(sql)?
             .query_map([day], |r| {
@@ -122,6 +147,7 @@ impl Store {
                         recovered_ms: r.get(10)?,
                         recovery_kcal_missing: r.get(12)?,
                         pad_calories: pad(r, 13)?,
+                        minor_gap: r.get(17)?,
                         ..Default::default()
                     },
                     factor: r.get(7)?,
@@ -139,12 +165,12 @@ impl Store {
         let (d, p) = (&f.day, &f.day.pad_calories);
         self.conn
             .execute(
-                "INSERT INTO day_summaries VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)",
+                "INSERT INTO day_summaries VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)",
                 params![
                     day, d.steps, d.active_ms, d.factor, f.estimated_ms, d.sessions, d.samples,
                     d.uncertain, d.unassigned, d.partial_sessions, d.recovered_steps, d.recovered_ms,
                     f.recovered_factor, d.recovery_kcal_missing, p.total, p.incomplete, p.recovered,
-                    p.recovery_missing
+                    p.recovery_missing, d.minor_gaps
                 ],
             )
             .map_err(sql)?;
@@ -152,11 +178,12 @@ impl Store {
             let (x, p) = (&s.session, &s.session.pad_calories);
             self.conn
                 .execute(
-                    "INSERT INTO session_summaries VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)",
+                    "INSERT INTO session_summaries VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)",
                     params![
                         day, x.id, x.start, x.end, x.state, x.gap, x.steps, x.active_ms, s.factor,
                         s.estimated_ms, x.recovered_steps, x.recovered_ms, s.recovered_factor,
-                        x.recovery_kcal_missing, p.total, p.incomplete, p.recovered, p.recovery_missing
+                        x.recovery_kcal_missing, p.total, p.incomplete, p.recovered, p.recovery_missing,
+                        x.minor_gap
                     ],
                 )
                 .map_err(sql)?;

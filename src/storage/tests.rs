@@ -3,6 +3,8 @@ use super::*;
 mod calorie_tests;
 #[path = "tests/compaction.rs"]
 mod compaction;
+#[path = "tests/coverage.rs"]
+mod coverage;
 #[test]
 fn device_names_survive_reopen_and_stay_associated_with_their_address() {
     let folder = std::env::temp_dir().join(format!(

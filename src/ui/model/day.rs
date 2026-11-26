@@ -307,11 +307,11 @@ fn session_row(c: &Session, zone: Tz, day: &str, live: bool, use_pad: bool) -> S
         detail: format!("{minutes} · {kcal} kcal"),
         minutes,
         kcal,
-        gap: c.gap || partial_calories,
-        gap_line: if !c.gap && partial_calories {
+        gap: c.recording_gap() || partial_calories,
+        gap_line: if !c.recording_gap() && partial_calories {
             Some("Partial pad calories".into())
         } else {
-            c.gap.then(|| match c.recovered_steps {
+            c.recording_gap().then(|| match c.recovered_steps {
                 0 => "Recording gap · no steps recovered".to_string(),
                 1 => "Recording gap · 1 step recovered".to_string(),
                 n => format!(
@@ -371,7 +371,7 @@ impl Timeline {
                 let a = day_minutes(&s.start, zone, day)?;
                 let b = day_minutes(&s.end, zone, day)?.max(a);
                 let live = data.current.as_ref().is_some_and(|l| l.id == s.id);
-                Some((a, b, s.gap, live))
+                Some((a, b, s.recording_gap(), live))
             })
             .collect();
         let first = spans.iter().map(|s| s.0).reduce(f32::min)?;
@@ -441,7 +441,7 @@ impl DayView {
             sessions: session_rows(data),
             summary: summary(data),
             timeline,
-            has_gap: data.sessions.iter().any(|s| s.gap),
+            has_gap: data.sessions.iter().any(|s| s.recording_gap()),
             recovery: selected_recovery(
                 d.recovered_steps,
                 d.recovered_ms,
@@ -479,11 +479,7 @@ pub enum BarKind {
 fn kind(d: &Day) -> BarKind {
     if d.samples == 0 {
         BarKind::Empty
-    } else if d.uncertain > 0
-        || d.unassigned > 0
-        || d.partial_sessions > 0
-        || d.preferences.weight.is_none() && d.pad_calories.incomplete
-    {
+    } else if d.partial() || d.preferences.weight.is_none() && d.pad_calories.incomplete {
         BarKind::Partial
     } else {
         BarKind::Full
@@ -1008,6 +1004,32 @@ mod tests {
             (None, "1,825")
         );
         assert_eq!(row.duration, "1 min");
+    }
+    #[test]
+    fn tiny_gaps_look_like_clean_sessions_and_full_days() {
+        let history = |d: &Dashboard| {
+            HistoryView::new(&Dashboard {
+                days: vec![d.day.clone()],
+                ..d.clone()
+            })
+        };
+        let mut d = data();
+        d.day.unassigned = 0;
+        d.day.partial_sessions = 1;
+        d.day.uncertain = 1;
+        assert_eq!(history(&d).bars[0].kind, BarKind::Partial);
+        d.day.minor_gaps = true;
+        d.sessions[0].minor_gap = true;
+        let v = DayView::new(&d);
+        let row = &v.sessions[0];
+        assert!(!row.gap && row.gap_line.is_none() && !v.has_gap);
+        assert!(!v.timeline.unwrap().bars[0].gap);
+        let h = history(&d);
+        assert_eq!(h.bars[0].kind, BarKind::Full);
+        assert_eq!(h.rows[0].coverage, "Observed intervals only");
+        // Legacy steps keep a day partial whatever its gaps.
+        d.day.unassigned = 1;
+        assert_eq!(history(&d).rows[0].kind, BarKind::Partial);
     }
     #[test]
     fn the_session_matching_current_is_live_and_keeps_its_state() {

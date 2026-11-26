@@ -15,7 +15,8 @@ pub(crate) fn initialize_statistics(conn: &Connection) -> rusqlite::Result<()> {
         CREATE TABLE IF NOT EXISTS recovery_credits(event_id INTEGER PRIMARY KEY REFERENCES events(id), steps INTEGER NOT NULL, active_ms INTEGER NOT NULL, factor REAL);
         CREATE INDEX IF NOT EXISTS events_device_id ON events(device,id);
         CREATE TABLE IF NOT EXISTS pad_calories(event_id INTEGER PRIMARY KEY REFERENCES samples(event_id) ON DELETE CASCADE, kcal INTEGER, recovered INTEGER NOT NULL, incomplete INTEGER NOT NULL, baseline INTEGER NOT NULL);")?;
-    conn.execute_batch(super::compaction::SCHEMA)
+    conn.execute_batch(super::compaction::SCHEMA)?;
+    super::compaction::upgrade(conn)
 }
 impl Store {
     pub(crate) fn initialize(conn: Connection, timezone: Tz) -> Result<Self, String> {

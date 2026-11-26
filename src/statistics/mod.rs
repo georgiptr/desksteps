@@ -1,6 +1,7 @@
 //! Domain statistics. SQL and Store implementations live exclusively in storage.
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
+pub(crate) mod coverage;
 mod estimates;
 mod model;
 pub(crate) mod recovery;

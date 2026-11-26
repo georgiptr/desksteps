@@ -24,6 +24,7 @@ pub struct Totals {
 }
 
 pub(crate) mod compaction;
+mod coverage;
 mod pad_calories;
 mod queries;
 mod recording;

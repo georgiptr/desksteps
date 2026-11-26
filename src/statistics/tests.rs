@@ -1,4 +1,6 @@
 use super::*;
+#[path = "tests/coverage.rs"]
+mod coverage;
 #[path = "tests/sessions.rs"]
 mod sessions;
 use crate::storage::schema::initialize_statistics as initialize;

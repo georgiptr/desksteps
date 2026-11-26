@@ -64,6 +64,8 @@ pub struct Day {
     pub recovered_ms: i64,
     pub recovered_kcal: Option<f64>,
     pub recovery_kcal_missing: bool,
+    /// Every recording gap of the day is bounded and tiny (see `coverage`).
+    pub minor_gaps: bool,
     pub preferences: Preferences,
 }
 impl Day {
@@ -84,11 +86,15 @@ impl Day {
     pub fn quality(&self) -> &'static str {
         if self.samples == 0 {
             "No recorded data"
-        } else if self.uncertain > 0 || self.unassigned > 0 || self.partial_sessions > 0 {
+        } else if self.partial() {
             "Partial / gaps or legacy data"
         } else {
             "Observed intervals only"
         }
+    }
+    /// Legacy steps, or gaps that are not all bounded and tiny.
+    pub fn partial(&self) -> bool {
+        self.unassigned > 0 || (self.uncertain > 0 || self.partial_sessions > 0) && !self.minor_gaps
     }
 }
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -106,6 +112,14 @@ pub struct Session {
     pub recovered_ms: i64,
     pub recovered_kcal: Option<f64>,
     pub recovery_kcal_missing: bool,
+    /// The raw gap flag is set but every nearby gap is bounded and tiny.
+    pub minor_gap: bool,
+}
+impl Session {
+    /// A gap that is shown: flagged and not tiny.
+    pub fn recording_gap(&self) -> bool {
+        self.gap && !self.minor_gap
+    }
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Dashboard {

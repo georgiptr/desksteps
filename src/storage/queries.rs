@@ -3,7 +3,7 @@ use super::compaction::{DayFigures, SessionFigures};
 use super::sessions::json_error;
 use super::*;
 use crate::statistics::sessions::{Anchor, PAUSE_SECONDS, stamp};
-use crate::statistics::{Dashboard, Day, Request, Session, date};
+use crate::statistics::{Dashboard, Day, Request, Session, coverage, date};
 use chrono::Days;
 impl Store {
     pub fn totals(&self, now: DateTime<Utc>) -> Result<Totals, String> {
@@ -39,6 +39,10 @@ impl Store {
         let estimated_ms = self.conn.query_row("SELECT COALESCE(SUM(i.active_ms),0) FROM ui_intervals i LEFT JOIN recovery_credits r ON r.event_id=i.event_id WHERE i.day=?1 AND (r.event_id IS NULL OR r.factor IS NOT NULL)",[day],|r|r.get(0)).map_err(|e|e.to_string())?;
         d.partial_sessions = self.conn.query_row("SELECT COUNT(DISTINCT i.session) FROM ui_intervals i JOIN ui_sessions s ON s.id=i.session WHERE i.day=?1 AND s.gap=1",[day],|r|r.get(0)).map_err(|e|e.to_string())?;
         d.pad_calories = self.pad_calories(day, None)?;
+        if d.uncertain > 0 || d.partial_sessions > 0 {
+            let gaps: Vec<_> = self.day_gaps(day)?.into_iter().map(|(_, g)| g).collect();
+            d.minor_gaps = coverage::tiny(&gaps);
+        }
         Ok(DayFigures {
             day: d,
             recovered_factor,
@@ -48,8 +52,24 @@ impl Store {
     /// Sessions of one day from retained detail, before weight is applied.
     pub(super) fn detailed_sessions(&self, day: &str) -> Result<Vec<SessionFigures>, String> {
         let mut sessions: Vec<SessionFigures> = self.conn.prepare("SELECT s.id,s.start,s.end,s.state,SUM(i.steps),SUM(i.active_ms),SUM(i.factor),s.gap,COALESCE(SUM(r.steps),0),COALESCE(SUM(r.active_ms),0),SUM(r.factor),COALESCE(MAX(r.factor IS NULL AND r.event_id IS NOT NULL),0),SUM(CASE WHEN r.event_id IS NULL OR r.factor IS NOT NULL THEN i.active_ms ELSE 0 END) FROM ui_intervals i JOIN ui_sessions s ON s.id=i.session LEFT JOIN recovery_credits r ON r.event_id=i.event_id WHERE i.day=?1 GROUP BY s.id ORDER BY s.start DESC").map_err(|e|e.to_string())?.query_map([day],|r|Ok(SessionFigures{session:Session{id:r.get(0)?,start:r.get(1)?,end:r.get(2)?,state:r.get(3)?,steps:r.get(4)?,active_ms:r.get(5)?,gap:r.get(7)?,recovered_steps:r.get(8)?,recovered_ms:r.get(9)?,recovery_kcal_missing:r.get(11)?,..Default::default()},factor:r.get(6)?,recovered_factor:r.get(10)?,estimated_ms:r.get(12)?})).map_err(|e|e.to_string())?.collect::<rusqlite::Result<_>>().map_err(|e|e.to_string())?;
+        let gaps = if sessions.iter().any(|s| s.session.gap) {
+            self.day_gaps(day)?
+        } else {
+            Vec::new()
+        };
         for s in &mut sessions {
             s.session.pad_calories = self.pad_calories(day, Some(s.session.id))?;
+            if s.session.gap {
+                // Gaps up to one pause window either side can explain the flag.
+                let margin = chrono::Duration::seconds(PAUSE_SECONDS);
+                let from = stamp(&s.session.start).map_err(|e| e.to_string())? - margin;
+                let to = stamp(&s.session.end).map_err(|e| e.to_string())? + margin;
+                s.session.minor_gap = coverage::tiny(
+                    gaps.iter()
+                        .filter(|(t, _)| (from..=to).contains(t))
+                        .map(|(_, g)| g),
+                );
+            }
         }
         Ok(sessions)
     }
