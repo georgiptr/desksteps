@@ -403,3 +403,153 @@ fn native_ui_screenshots_of_targets_settings_and_calories() {
     }
     println!("Native screenshots: {}", folder.display());
 }
+
+/// Synthetic history: (steps, step target) per day, oldest first, ending on 2026-11-26.
+fn target_history(days: &[(i64, Option<i64>)]) -> crate::statistics::Dashboard {
+    let mut dashboard = dash("2026-11-26", days.len());
+    for (day, &(steps, goal)) in dashboard.days.iter_mut().zip(days) {
+        day.steps = steps;
+        day.samples = if steps > 0 { 100 } else { 0 };
+        day.active_ms = steps * 600;
+        day.kcal = Some(steps as f64 * 0.04);
+        day.preferences = crate::statistics::Preferences {
+            weight: Some(75.0),
+            steps: goal,
+            ..Default::default()
+        };
+    }
+    dashboard.day = dashboard.days.last().unwrap().clone();
+    dashboard.today = "2026-11-26".into();
+    dashboard
+}
+
+#[test]
+#[ignore = "Exports native History chart screenshots for visual review of target lines"]
+fn native_ui_screenshots_of_history_target_lines() {
+    let folder =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/ui-screenshots/targets");
+    std::fs::create_dir_all(&folder).unwrap();
+    let wave = |i: usize| ((i * 2731) % 5200) as i64;
+    type Days = Vec<(i64, Option<i64>)>;
+    let cases: Vec<(&str, Days)> = vec![
+        // Target raised from 8,000 to 10,000 three days ago; best day above both.
+        ("raised-best-above", {
+            let mut d: Vec<_> = (0..30)
+                .map(|i| (if i % 4 == 0 { 0 } else { 3000 + wave(i) }, Some(8000)))
+                .collect();
+            d[22].0 = 12961;
+            for day in &mut d[27..] {
+                *day = (9800, Some(10000));
+            }
+            d
+        }),
+        // Three targets (6,000, 8,000, 10,000); every day stays below the current one.
+        ("three-targets-best-below", {
+            (0..30)
+                .map(|i| {
+                    let goal = match i {
+                        0..10 => 6000,
+                        10..20 => 8000,
+                        _ => 10000,
+                    };
+                    (2000 + wave(i), Some(goal))
+                })
+                .collect()
+        }),
+        // Target turned off today; earlier 8,000 target.
+        ("target-off-today", {
+            (0..30)
+                .map(|i| (2500 + wave(i), if i < 29 { Some(8000) } else { None }))
+                .collect()
+        }),
+        // Close values: 10,000 now, 9,800 before, best day 10,400 (labels dropped).
+        ("close-values", {
+            let mut d: Vec<_> = (0..30).map(|i| (4000 + wave(i), Some(9800))).collect();
+            d[12].0 = 10400;
+            d[29] = (6000, Some(10000));
+            d
+        }),
+        // Best day exactly reaches the current target.
+        ("best-equals-target", {
+            let mut d: Vec<_> = (0..7).map(|i| (3000 + wave(i), Some(8000))).collect();
+            d[3].0 = 8000;
+            d[6].1 = Some(8000);
+            d
+        }),
+        // No targets at all.
+        (
+            "no-targets",
+            (0..30).map(|i| (1500 + wave(i), None)).collect(),
+        ),
+        // 90 days, target lowered from 12,000 to 7,500.
+        ("90-days-lowered", {
+            (0..90)
+                .map(|i| {
+                    (
+                        if i % 6 == 0 { 0 } else { 2000 + wave(i) * 2 },
+                        Some(if i < 60 { 12000 } else { 7500 }),
+                    )
+                })
+                .collect()
+        }),
+    ];
+    let (sender, reader, raw, _rx) = channels(256, view());
+    raw.lock().unwrap().totals.day = "2026-11-26".into();
+    unsafe {
+        use windows::Win32::UI::HiDpi::{
+            DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
+        };
+        let previous_dpi = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let owner = owner();
+        let window = create(owner, sender, reader, Rc::new(Cell::new(None))).unwrap();
+        let s = state(window);
+        SendMessageW(window, UPDATE, None, None);
+        let scale = dpi(window) as f32 / 96.0;
+        println!("Screenshot DPI: {}", dpi(window));
+        for (name, days) in &cases {
+            raw.lock().unwrap().dashboard = Some(target_history(days).into());
+            let themes: &[crate::appearance::ThemePreference] = if *name == "raised-best-above" {
+                &[
+                    crate::appearance::ThemePreference::Light,
+                    crate::appearance::ThemePreference::Dark,
+                ]
+            } else {
+                &[crate::appearance::ThemePreference::Light]
+            };
+            for theme in themes {
+                raw.lock().unwrap().theme_preference = *theme;
+                for (size, width, height) in [
+                    ("side", 1500.0, 640.0),
+                    ("wide", 1000.0, 640.0),
+                    ("narrow", 480.0, 620.0),
+                ] {
+                    SetWindowPos(
+                        window,
+                        None,
+                        0,
+                        0,
+                        (width * scale) as i32,
+                        (height * scale) as i32,
+                        SWP_NOMOVE | SWP_NOZORDER,
+                    )
+                    .unwrap();
+                    s.range.set(days.len() as u32);
+                    select_page(window, s, Page::History);
+                    SendMessageW(window, UPDATE, None, None);
+                    s.scroll.set([0.0; 5]);
+                    s.refresh(window);
+                    let dark = if *theme == crate::appearance::ThemePreference::Dark {
+                        "-dark"
+                    } else {
+                        ""
+                    };
+                    capture(window, &folder.join(format!("{name}{dark}-{size}.bmp")));
+                }
+            }
+        }
+        SendMessageW(window, WM_CLOSE, None, None);
+        let _ = DestroyWindow(owner);
+        SetThreadDpiAwarenessContext(previous_dpi);
+    }
+    println!("Native screenshots: {}", folder.display());
+}

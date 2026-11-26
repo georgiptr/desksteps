@@ -651,7 +651,8 @@ fn history_screen(b: &mut Builder, width: f32, data: &PageData) -> f32 {
         y += list_h + GAP;
         y
     };
-    let legend = "Grey bars are partial or uncertain days. The line marks the step target. Click a bar or double-click a day to open it.";
+    let legend =
+        "Grey bars are partial or uncertain days. Click a bar or double-click a day to open it.";
     if wide {
         let cw = ((width - GAP) * 0.45).floor();
         let mut cy = b.section(0.0, y, cw, "Steps per day");
