@@ -42,6 +42,7 @@ impl Runtime<'_> {
     }
 
     pub(super) fn publish(&mut self) -> Result<(), String> {
+        let now = self.utc_now();
         {
             let mut v = self.view.lock().unwrap();
             if let Some(pad) = &self.simulator {
@@ -78,6 +79,16 @@ impl Runtime<'_> {
             v.fresh_speed = self.link.as_ref().and_then(|l| {
                 control::current_speed(self.controls.fresh_speed, l.generation, self.mono_now())
             });
+            if !v.fresh_speed.is_some_and(|s| s > 0.0) {
+                self.pace.pause();
+            }
+            let today = v.dashboard.clone().filter(|d| d.day.date == d.today);
+            v.finishes = today
+                .filter(|_| v.fresh_speed.is_some_and(|s| s > 0.0))
+                .map(|d| super::super::Finishes {
+                    at: now,
+                    times: self.pace.finishes(&d.day, now),
+                });
             v.control_busy = self.controls.exchange.is_some()
                 || self.controls.pause_requested
                 || self.controls.speed_confirmation.is_some();

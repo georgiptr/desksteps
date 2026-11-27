@@ -140,6 +140,7 @@ impl Runtime<'_> {
             UserCommand::Exit => return Ok(false),
             UserCommand::Select(selected) => {
                 self.controls.reset();
+                self.pace.reset();
                 self.cancel.reset();
                 if self.link.is_some()
                     && let Some(previous) = self.connection.target

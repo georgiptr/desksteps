@@ -22,6 +22,20 @@ impl Store {
             samples,
         })
     }
+    /// Steps per metre of the newest retained reading from a pad workout of at
+    /// least `PRIOR_METRES`: the starting stride for live finish estimates.
+    pub fn last_stride(&self) -> Result<Option<f64>, String> {
+        self.conn
+            .query_row(
+                "SELECT CAST(json_extract(decoded,'$.steps') AS REAL)/json_extract(decoded,'$.distance_m')
+                FROM samples WHERE json_extract(decoded,'$.distance_m')>=?1
+                AND json_extract(decoded,'$.steps')>0 ORDER BY event_id DESC LIMIT 1",
+                [crate::statistics::pace::PRIOR_METRES],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())
+    }
     /// Preference-independent figures from retained detail. Weight is applied later,
     /// so a dated weight edited after compaction still changes the estimate.
     pub(super) fn detailed_day(&self, day: &str) -> Result<DayFigures, String> {

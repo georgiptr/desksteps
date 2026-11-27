@@ -117,6 +117,8 @@ pub(super) fn work(
             .filter(|n| (10..=60).contains(n)),
         remote: store.setting("start_speed_remote")?.as_deref() == Some("true"),
     };
+    // The starting stride only speeds up estimates; it never blocks startup.
+    let pace = crate::statistics::Pace::new(store.last_stride().ok().flatten());
     let dashboard_request: Option<crate::statistics::Request> = None;
     let next_dashboard = Instant::now();
     let next_session_check = Instant::now();
@@ -146,6 +148,7 @@ pub(super) fn work(
         sequence,
         telemetry_watch,
         controls,
+        pace,
         dashboard_request,
         next_dashboard,
         next_session_check,
@@ -200,6 +203,7 @@ struct Runtime<'a> {
     sequence: u64,
     telemetry_watch: TelemetryWatch,
     controls: super::controls::Controls<WindowsWrite>,
+    pace: crate::statistics::Pace,
     dashboard_request: Option<crate::statistics::Request>,
     next_dashboard: Instant,
     next_session_check: Instant,

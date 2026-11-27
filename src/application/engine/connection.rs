@@ -252,6 +252,7 @@ mod tests {
             sequence: 0,
             telemetry_watch: TelemetryWatch::default(),
             controls: crate::application::controls::Controls::<WindowsWrite>::new(1),
+            pace: crate::statistics::Pace::default(),
             dashboard_request: None,
             next_dashboard: now,
             next_session_check: now,

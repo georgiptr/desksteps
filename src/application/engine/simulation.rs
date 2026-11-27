@@ -348,6 +348,7 @@ mod tests {
             sequence: 0,
             telemetry_watch: TelemetryWatch::default(),
             controls: super::super::super::controls::Controls::new(1),
+            pace: crate::statistics::Pace::default(),
             dashboard_request: None,
             next_dashboard: now,
             next_session_check: now,
@@ -435,6 +436,50 @@ mod tests {
             .with_timezone(&Utc);
             let restored = simulator::Simulator::new(Some(saved));
             assert!((Utc::now() + restored.offset) >= saved);
+        });
+    }
+    #[test]
+    fn finish_estimates_follow_settled_motion_on_todays_dashboard() {
+        with_simulator(|r| {
+            let today = r
+                .utc_now()
+                .with_timezone(&r.options.timezone)
+                .format("%Y-%m-%d")
+                .to_string();
+            r.user_command(UserCommand::SavePreferences(
+                crate::statistics::Preferences {
+                    effective: today.clone(),
+                    minutes: Some(1000.0),
+                    ..Default::default()
+                },
+            ))
+            .unwrap();
+            r.user_command(UserCommand::DashboardVisible(true)).unwrap();
+            r.user_command(UserCommand::Dashboard(Some(crate::statistics::Request {
+                day: today,
+                range: 1,
+            })))
+            .unwrap();
+            let finishes = |r: &mut Runtime<'_>| {
+                r.next_dashboard = Instant::now();
+                r.refresh_dashboard().unwrap();
+                r.publish().unwrap();
+                r.view.lock().unwrap().finishes
+            };
+            assert_eq!(finishes(r), None); // stopped
+            control(r, control::Command::StartResume);
+            exchange(r);
+            r.fast_forward(10).unwrap();
+            let shown = finishes(r).unwrap();
+            assert!(shown.times[1].is_some());
+            assert!(shown.at <= r.utc_now());
+            control(r, control::Command::Pause);
+            for _ in 0..4 {
+                exchange(r);
+            }
+            r.fast_forward(4).unwrap();
+            assert_eq!(finishes(r), None);
+            assert_eq!(r.pace.settled(), None);
         });
     }
     #[test]

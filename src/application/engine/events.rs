@@ -42,6 +42,7 @@ impl Runtime<'_> {
             DeviceEvent::Lost(lost) => {
                 if self.link.as_ref().is_some_and(|l| l.generation == lost) {
                     self.controls.reset();
+                    self.pace.pause();
                     drop(self.link.take());
                     self.connection.name_scan_used = false;
                     self.connection.next_try = Instant::now() + self.connection.retry;
@@ -128,6 +129,12 @@ impl Runtime<'_> {
                     self.control_failed(error)?;
                 }
                 if let Some(sample) = sample {
+                    self.pace.observe(crate::statistics::Reading {
+                        speed: sample.speed_kmh,
+                        steps: sample.steps,
+                        distance: sample.distance_m,
+                        kcal_per_hour: sample.calories_per_hour,
+                    });
                     if let Some(speed) = sample.speed_kmh {
                         let _ = self
                             .controls
@@ -144,9 +151,6 @@ impl Runtime<'_> {
                             .to_string(),
                     );
                     v.speed = sample.speed_kmh;
-                    v.device_steps = sample.steps;
-                    v.device_distance = sample.distance_m;
-                    v.pad_kcal_per_hour = sample.calories_per_hour;
                     self.status = if sample.speed_kmh.is_some_and(|s| s > 0.0) {
                         "Connected; Walking".into()
                     } else {

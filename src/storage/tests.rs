@@ -412,6 +412,45 @@ fn put(
         .unwrap()
 }
 #[test]
+fn last_stride_comes_from_the_newest_reading_of_a_long_enough_workout() {
+    let mut s = memory();
+    assert_eq!(s.last_stride().unwrap(), None);
+    let mut send = |id: u32, steps: u32, distance: u32| {
+        s.record(
+            Event {
+                key: &id.to_string(),
+                device: "test-pad",
+                connection: "c",
+                utc: DateTime::parse_from_rfc3339("2026-10-09T09:00:00Z")
+                    .unwrap()
+                    .with_timezone(&Utc)
+                    + chrono::Duration::seconds(id.into()),
+                monotonic_ns: Some(id as i64 * 1_000_000_000),
+                kind: "notification",
+                uuid: "test",
+                raw: &[],
+                detail: "",
+            },
+            Some(&Sample {
+                steps: Some(steps),
+                distance_m: Some(distance),
+                speed_kmh: Some(3.0),
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+    };
+    send(1, 320, 200);
+    send(2, 330, 210);
+    // A later short workout, and a reading without steps, are skipped.
+    send(3, 0, 0);
+    send(4, 160, 100);
+    send(5, 0, 400);
+    drop(send);
+    let stride = s.last_stride().unwrap().unwrap();
+    assert!((stride - 330.0 / 210.0).abs() < 1e-9);
+}
+#[test]
 fn pause_reset_and_duplicates_preserve_progress() {
     let mut s = memory();
     let base = "2026-10-09T09:00:";

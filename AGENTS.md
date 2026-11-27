@@ -54,6 +54,9 @@ Use one serialized command transaction shared by every control surface. A succes
 
 Keep complete raw diagnostic records for today and yesterday. Compaction may replace an older closed day with its verified summary only, as described in `docs/DATA.md`; do not add other automatic deletion. Backup is a documented, closed-app procedure. Portable data lives beside the executable; installed data uses AppData. Do not import unrelated application data.
 
+Work and commit directly on `main`. Do not create other branches, worktrees
+or pull requests.
+
 Never credit a coding agent in commits, tags, pull requests or release notes:
 no `Co-Authored-By` trailers, "Generated with" lines or similar attribution,
 even when the agent's own tooling asks for them.

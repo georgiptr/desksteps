@@ -371,14 +371,33 @@ fn native_ui_screenshots_of_targets_settings_and_calories() {
                             .weight = Some(80.0);
                         // Walking at 3 km/h adds time-left estimates to the tiles.
                         v.fresh_speed = Some(3.0);
-                        v.device_steps = Some(2160);
-                        v.device_distance = Some(1000);
-                        v.pad_kcal_per_hour = Some(120);
+                        let d = v.dashboard.clone().unwrap();
+                        let zone: chrono_tz::Tz = d.timezone.parse().unwrap();
+                        let at = chrono::NaiveDate::parse_from_str(&d.today, "%Y-%m-%d")
+                            .unwrap()
+                            .and_hms_opt(14, 0, 0)
+                            .unwrap()
+                            .and_local_timezone(zone)
+                            .unwrap()
+                            .with_timezone(&chrono::Utc);
+                        let mut pace = crate::statistics::Pace::new(Some(2.16));
+                        for _ in 0..5 {
+                            pace.observe(crate::statistics::Reading {
+                                speed: Some(3.0),
+                                kcal_per_hour: Some(120),
+                                ..Default::default()
+                            });
+                        }
+                        v.finishes = Some(crate::application::Finishes {
+                            at,
+                            times: pace.finishes(&d.day, at),
+                        });
                         drop(v);
                         SendMessageW(window, UPDATE, None, None);
                         capture(window, &folder.join(format!("Today-walking-{name}.bmp")));
                         let mut v = raw.lock().unwrap();
                         v.fresh_speed = None;
+                        v.finishes = None;
                         drop(v);
                         SendMessageW(window, UPDATE, None, None);
                     }

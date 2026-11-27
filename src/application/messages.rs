@@ -5,6 +5,12 @@ pub struct Candidate {
     pub address: u64,
     pub name: String,
 }
+/// Shown finish times of today's steps, walking-time and kcal targets at `at`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Finishes {
+    pub at: DateTime<Utc>,
+    pub times: [Option<DateTime<Utc>>; 3],
+}
 #[derive(Clone, Debug, Default)]
 pub struct View {
     pub window_behavior: crate::window_behavior::WindowBehavior,
@@ -22,10 +28,6 @@ pub struct View {
     pub totals: Totals,
     pub last_sample: Option<String>,
     pub speed: Option<f64>,
-    pub device_steps: Option<u32>,
-    /// Workout distance and kcal/hour from the latest pad sample.
-    pub device_distance: Option<u32>,
-    pub pad_kcal_per_hour: Option<u32>,
     pub error: Option<String>,
     pub connected: bool,
     pub generation: u64,
@@ -42,6 +44,7 @@ pub struct View {
     pub increment: u8,
     pub start_speed: super::controls::StartSpeed,
     pub fresh_speed: Option<f64>,
+    pub finishes: Option<Finishes>,
     pub adjustable_speed: Option<f64>,
     pub control_uncertain: bool,
     pub shortcuts: crate::shortcuts::Shortcuts,

@@ -31,7 +31,7 @@ pub(crate) use simulator::{ACTIONS as SIM_ACTIONS, SimAction};
 use transport::{Link, WindowsWrite};
 type Exchange = exchange::Exchange<WindowsWrite>;
 use engine::work;
-pub(crate) use messages::{Candidate, UserCommand, View};
+pub(crate) use messages::{Candidate, Finishes, UserCommand, View};
 use messages::{DeviceEvent, Input};
 use telemetry::*;
 pub const UPDATE_MESSAGE: u32 = 0x8001;

@@ -1,7 +1,7 @@
 //! Day and history view models projected from a statistics `Dashboard`.
 //! Every number a page shows for a day comes from `Dashboard.day`, never from live totals.
 use crate::{
-    application::View,
+    application::{Finishes, View},
     statistics::{self, Dashboard, Day, Session},
 };
 use chrono::{DateTime, NaiveDate, Timelike, Utc};
@@ -164,65 +164,28 @@ pub fn tiles(d: &Day) -> [Tile; 3] {
         calories,
     ]
 }
-/// Rates per walking minute at the current measured speed; `None` while not walking.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Pace {
-    /// Current speed times the pad workout's steps per metre.
-    pub steps: Option<f64>,
-    /// Active kcal from the MET model at the current speed, or the pad's kcal/hour.
-    pub kcal: Option<f64>,
-}
-impl Pace {
-    pub fn from_view(v: &View, d: &Day) -> Option<Self> {
-        let speed = v.fresh_speed.filter(|s| s.is_finite() && *s > 0.0)?;
-        let steps = v
-            .device_steps
-            .zip(v.device_distance)
-            .filter(|(s, m)| *s > 0 && *m >= 20)
-            .map(|(s, m)| speed * 1000.0 / 60.0 * f64::from(s) / f64::from(m));
-        let kcal = match d.preferences.weight {
-            Some(w) => statistics::met(speed).map(|met| (met - 1.0) * 3.5 / 200.0 * w),
-            None => v.pad_kcal_per_hour.map(|k| f64::from(k) / 60.0),
-        };
-        Some(Self { steps, kcal })
-    }
-}
-/// "25 min · 14:35" for `left` units at `rate` per minute; empty when not computable
-/// or not finishing before local midnight.
-fn eta(left: Option<f64>, rate: Option<f64>, now: DateTime<Tz>) -> String {
-    let (Some(left), Some(rate)) = (left, rate) else {
+/// "25 min · 14:35" for a shown finish; empty without one or when it falls after
+/// local midnight.
+fn eta(finish: Option<DateTime<Utc>>, now: DateTime<Tz>) -> String {
+    let Some(end) = finish.map(|f| f.with_timezone(&now.timezone())) else {
         return String::new();
     };
-    if !(left > 0.0 && rate.is_finite() && rate > 0.0) {
-        return String::new();
-    }
-    let minutes = (left / rate).ceil();
-    if minutes > 1440.0 {
-        return String::new();
-    }
-    let end = now + chrono::Duration::minutes(minutes as i64);
     if end.date_naive() != now.date_naive() {
         return String::new();
     }
     format!(
         "{} · {}",
-        duration_text(minutes as i64 * 60),
+        duration_text((end - now).num_seconds().max(60)),
         end.format("%H:%M")
     )
 }
 /// Adds time-left estimates to tiles with a target still to reach.
-pub fn estimate(tiles: &mut [Tile; 3], d: &Day, pace: Pace, now: DateTime<Tz>) {
-    let p = &d.preferences;
-    let lefts = [
-        p.steps.map(|g| g as f64 - d.steps as f64),
-        p.minutes.map(|g| g - d.active_ms as f64 / 60000.0),
-        p.calories.zip(d.displayed_kcal()).map(|(g, v)| g - v),
-    ];
-    let rates = [pace.steps, Some(1.0), pace.kcal];
-    for ((tile, left), rate) in tiles.iter_mut().zip(lefts).zip(rates) {
+pub fn estimate(tiles: &mut [Tile; 3], finishes: Finishes, zone: Tz) {
+    let now = finishes.at.with_timezone(&zone);
+    for (tile, finish) in tiles.iter_mut().zip(finishes.times) {
         // Rounded display can show "0 remaining" with a fraction still left.
         if tile.remaining.ends_with(" remaining") && !tile.remaining.starts_with("0 ") {
-            tile.estimate = eta(left, rate, now);
+            tile.estimate = eta(finish, now);
         }
     }
 }
@@ -453,18 +416,13 @@ impl DayView {
                 .then(|| format!("{} legacy steps without sessions", d.unassigned)),
         }
     }
-    /// Today's view with time-left estimates from the live pad at `now`.
-    pub fn live(data: &Dashboard, view: &View, now: DateTime<Utc>) -> Self {
+    /// Today's view with the engine's live finish estimates.
+    pub fn live(data: &Dashboard, view: &View) -> Self {
         let mut v = Self::new(data);
         if v.is_today
-            && let Some(pace) = Pace::from_view(view, &data.day)
+            && let Some(finishes) = view.finishes
         {
-            estimate(
-                &mut v.tiles,
-                &data.day,
-                pace,
-                now.with_timezone(&zone(data)),
-            );
+            estimate(&mut v.tiles, finishes, zone(data));
         }
         v
     }
@@ -841,44 +799,18 @@ mod tests {
             ("3", "No target set")
         );
     }
-    fn walking(speed: f64) -> View {
+    fn at(hms: &str) -> DateTime<Utc> {
+        format!("2026-10-23T{hms}Z").parse().unwrap()
+    }
+    /// The engine published `times` (HH:MM, empty for none) at `now`.
+    fn walking(now: &str, times: [&str; 3]) -> View {
         View {
-            fresh_speed: Some(speed),
-            device_steps: Some(2160),
-            device_distance: Some(1000),
-            pad_kcal_per_hour: Some(120),
+            finishes: Some(Finishes {
+                at: at(now),
+                times: times.map(|t| (!t.is_empty()).then(|| at(&format!("{t}:00")))),
+            }),
             ..Default::default()
         }
-    }
-    fn at(hm: &str) -> DateTime<Utc> {
-        format!("2026-10-23T{hm}:00Z").parse().unwrap()
-    }
-    #[test]
-    fn pace_uses_current_speed_with_workout_stride_and_selected_calories() {
-        let mut d = day(0, 0.0, None, Preferences::default());
-        assert_eq!(Pace::from_view(&View::default(), &d), None);
-        assert_eq!(Pace::from_view(&walking(0.0), &d), None);
-        // 3 km/h is 50 m/min; 2.16 steps per metre gives 108 steps/min.
-        let p = Pace::from_view(&walking(3.0), &d).unwrap();
-        assert!((p.steps.unwrap() - 108.0).abs() < 1e-9);
-        assert_eq!(p.kcal, Some(2.0));
-        let p = Pace::from_view(&walking(6.0), &d).unwrap();
-        assert!((p.steps.unwrap() - 216.0).abs() < 1e-9);
-        // With weight, the MET model: (2.8 - 1) * 3.5 / 200 * 80 kcal/min at 3 km/h.
-        d.preferences.weight = Some(80.0);
-        let p = Pace::from_view(&walking(3.0), &d).unwrap();
-        assert!((p.kcal.unwrap() - 2.52).abs() < 1e-9);
-        // Too little distance, or none, leaves steps unknown.
-        let v = View {
-            device_distance: Some(10),
-            ..walking(3.0)
-        };
-        assert_eq!(Pace::from_view(&v, &d).unwrap().steps, None);
-        let v = View {
-            device_distance: None,
-            ..walking(3.0)
-        };
-        assert_eq!(Pace::from_view(&v, &d).unwrap().steps, None);
     }
     fn live_day(steps: i64, minutes: f64, kcal: Option<f64>, p: Preferences) -> Dashboard {
         Dashboard {
@@ -889,7 +821,7 @@ mod tests {
         }
     }
     #[test]
-    fn todays_tiles_estimate_time_left_and_finish_at_current_speed() {
+    fn todays_tiles_show_time_left_to_each_published_finish() {
         let p = Preferences {
             steps: Some(10_000),
             minutes: Some(120.0),
@@ -898,23 +830,23 @@ mod tests {
         };
         let mut d = live_day(1_360, 30.0, None, p);
         d.day.pad_calories.total = Some(40.0);
-        let v = DayView::live(&d, &walking(3.0), at("14:00"));
-        // 8,640 steps at 108 steps/min is 80 min.
+        let v = DayView::live(&d, &walking("14:00:00", ["15:20", "15:30", "14:30"]));
         assert_eq!(v.tiles[0].estimate, "1 h 20 min · 15:20");
         assert_eq!(v.tiles[1].estimate, "1 h 30 min · 15:30");
-        // 60 pad kcal at 120 kcal/hour.
         assert_eq!(v.tiles[2].estimate, "30 min · 14:30");
-        // Doubling speed halves the step estimate; minutes stay one per minute.
-        let v = DayView::live(&d, &walking(6.0), at("14:00"));
-        assert_eq!(v.tiles[0].estimate, "40 min · 14:40");
-        assert_eq!(v.tiles[1].estimate, "1 h 30 min · 15:30");
-        // A partial minute rounds up.
-        d.day.steps = 9_990;
-        let v = DayView::live(&d, &walking(3.0), at("14:00"));
-        assert_eq!(v.tiles[0].estimate, "1 min · 14:01");
+        // Time left counts down to the same finish, rounded to the minute.
+        let v = DayView::live(&d, &walking("14:10:40", ["15:20", "", ""]));
+        assert_eq!(v.tiles[0].estimate, "1 h 9 min · 15:20");
+        // The last minute, or a finish just passed, shows one minute.
+        let v = DayView::live(&d, &walking("15:20:10", ["15:20", "", ""]));
+        assert_eq!(v.tiles[0].estimate, "1 min · 15:20");
+        // The finish is shown in the dashboard's timezone.
+        d.timezone = "Europe/Helsinki".into();
+        let v = DayView::live(&d, &walking("14:00:00", ["15:20", "", ""]));
+        assert_eq!(v.tiles[0].estimate, "1 h 20 min · 18:20");
     }
     #[test]
-    fn estimates_need_today_motion_a_target_and_a_finish_before_midnight() {
+    fn estimates_need_today_a_published_finish_a_target_left_and_the_same_local_day() {
         let p = Preferences {
             steps: Some(10_000),
             minutes: Some(30.0),
@@ -923,24 +855,23 @@ mod tests {
             ..Default::default()
         };
         let d = live_day(1_000, 30.0, None, p);
+        let all = ["15:24", "15:00", "15:00"];
         let blank = |v: &DayView| v.tiles.iter().all(|t| t.estimate.is_empty());
-        assert!(blank(&DayView::live(&d, &View::default(), at("14:00"))));
-        assert!(blank(&DayView::live(&d, &walking(0.0), at("14:00"))));
+        assert!(blank(&DayView::live(&d, &View::default())));
         let mut past = d.clone();
         past.today = "2026-10-24".into();
-        assert!(blank(&DayView::live(&past, &walking(3.0), at("14:00"))));
-        let v = DayView::live(&d, &walking(3.0), at("14:00"));
+        assert!(blank(&DayView::live(&past, &walking("14:00:00", all))));
+        let v = DayView::live(&d, &walking("14:00:00", all));
         // Reached minutes and unavailable active kcal show no estimate.
         assert_eq!(v.tiles[0].estimate, "1 h 24 min · 15:24");
         assert!(v.tiles[1].estimate.is_empty() && v.tiles[2].estimate.is_empty());
-        // Finishing after local midnight shows nothing rather than a misleading time.
-        assert!(blank(&DayView::live(&d, &walking(3.0), at("23:00"))));
+        // A finish after local midnight shows nothing rather than a misleading time.
+        let mut late = walking("23:00:00", all);
+        late.finishes.as_mut().unwrap().times[0] =
+            Some(at("23:00:00") + chrono::Duration::hours(2));
+        assert!(blank(&DayView::live(&d, &late)));
         let none = live_day(1_000, 30.0, None, Preferences::default());
-        assert!(blank(&DayView::live(&none, &walking(3.0), at("14:00"))));
-        let now = at("14:00").with_timezone(&chrono_tz::UTC);
-        assert_eq!(eta(Some(5.0), Some(f64::NAN), now), "");
-        assert_eq!(eta(Some(5.0), None, now), "");
-        assert_eq!(eta(Some(1e9), Some(1.0), now), "");
+        assert!(blank(&DayView::live(&none, &walking("14:00:00", all))));
     }
     #[test]
     fn titles_use_today_or_weekday_and_date() {
