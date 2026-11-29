@@ -418,6 +418,9 @@ unsafe fn create_with_show(
 }
 unsafe fn select_page(window: HWND, s: &State, page: Page) {
     s.page.set(page);
+    if page == Page::Settings {
+        s.send(Input::RefreshWindowsStartup);
+    }
     // Choosing a page again returns to its top level: today, or the History list.
     s.detail.borrow_mut().take();
     if page == Page::Today {
@@ -1218,6 +1221,10 @@ mod tests {
             for page in Page::ALL {
                 activate(window, s, nav_id(page), false);
                 assert_eq!(s.page.get(), page);
+                if page == Page::Settings {
+                    // Start with Windows is read again whenever Settings opens.
+                    assert!(matches!(rx.recv().unwrap(), Input::RefreshWindowsStartup));
+                }
                 SendMessageW(window, WM_PAINT, None, None);
                 assert!(s.renderer.get().unwrap().has_target());
             }
@@ -1711,6 +1718,7 @@ mod tests {
             let s = state(window);
             assert!(matches!(rx.recv().unwrap(), Input::DashboardVisible(true)));
             activate(window, s, nav_id(Page::Settings), false);
+            assert!(matches!(rx.recv().unwrap(), Input::RefreshWindowsStartup));
             for (i, preference) in crate::appearance::ThemePreference::ALL
                 .into_iter()
                 .enumerate()

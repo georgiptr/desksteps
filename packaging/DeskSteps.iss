@@ -48,5 +48,8 @@ begin
   if CurUninstallStep = usUninstall then
     if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'DeskSteps', Command) then
       if CompareText(Command, '"' + ExpandConstant('{app}\desksteps.exe') + '"') = 0 then
+      begin
         RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'DeskSteps');
+        RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run', 'DeskSteps');
+      end;
 end;

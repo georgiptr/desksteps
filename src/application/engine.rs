@@ -156,6 +156,19 @@ pub(super) fn work(
     }
     .run()
 }
+/// Reads Start with Windows again; Task Manager or another copy can change it at any time.
+/// Offline and development runs get no registration handle, so they never read it.
+pub(super) fn refresh_windows_startup(view: &mut View) {
+    let startup =
+        crate::windows_startup::WindowsStartup::normal(view.no_bluetooth, view.development);
+    view.windows_startup_available = startup.is_some();
+    if let Some(startup) = startup {
+        match startup.enabled() {
+            Ok(enabled) => view.windows_startup = enabled,
+            Err(error) => view.startup_error = Some(error),
+        }
+    }
+}
 fn load_preferences(store: &Store, view: &mut View) -> Result<(), String> {
     view.window_behavior.start_minimized =
         store.setting("start_minimized")?.as_deref() != Some("false");
@@ -163,13 +176,7 @@ fn load_preferences(store: &Store, view: &mut View) -> Result<(), String> {
         store.setting("minimize_to_tray")?.as_deref() == Some("true");
     view.window_behavior.keep_running_on_close =
         store.setting("keep_running_on_close")?.as_deref() != Some("false");
-    view.windows_startup_available = !view.no_bluetooth && !view.development;
-    if view.windows_startup_available {
-        match crate::windows_startup::enabled() {
-            Ok(enabled) => view.windows_startup = enabled,
-            Err(error) => view.startup_error = Some(error),
-        }
-    }
+    refresh_windows_startup(view);
     view.shortcuts = store
         .setting("shortcuts")?
         .map(|s| serde_json::from_str(&s).map_err(|e| e.to_string()))

@@ -5,8 +5,11 @@ impl Runtime<'_> {
         match input {
             UserCommand::WindowsStartup(enabled) => {
                 // Preview, smoke and simulator runs cannot register any executable.
-                if !self.options.no_bluetooth && !self.options.development {
-                    let result = crate::windows_startup::configure(enabled);
+                if let Some(startup) = crate::windows_startup::WindowsStartup::normal(
+                    self.options.no_bluetooth,
+                    self.options.development,
+                ) {
+                    let result = startup.configure(enabled);
                     let mut view = self.view.lock().unwrap();
                     match result {
                         Ok(actual) => {
@@ -16,6 +19,9 @@ impl Runtime<'_> {
                         Err(error) => view.startup_error = Some(error),
                     }
                 }
+            }
+            UserCommand::RefreshWindowsStartup => {
+                super::refresh_windows_startup(&mut self.view.lock().unwrap());
             }
             UserCommand::WindowPreference(preference) => {
                 let (key, enabled) = preference.setting();

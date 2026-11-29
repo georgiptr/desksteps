@@ -55,6 +55,8 @@ pub struct View {
 }
 pub enum UserCommand {
     WindowsStartup(bool),
+    /// Settings opened: read Start with Windows again.
+    RefreshWindowsStartup,
     WindowPreference(crate::window_behavior::Preference),
     Theme(crate::appearance::ThemePreference),
     Simulator(super::SimAction),
