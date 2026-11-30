@@ -3,8 +3,8 @@ $ErrorActionPreference = 'Stop'
 $taskRoot = Split-Path -Parent $PSScriptRoot
 $taskPreviousFlags = $env:CARGO_ENCODED_RUSTFLAGS
 # Environment rustflags replace Cargo config flags, so retain the static CRT
-# setting from .cargo/config.toml and any caller-supplied flags explicitly.
-$taskFlags = @('-C', 'target-feature=+crt-static')
+# and CPU baseline from .cargo/config.toml and any caller-supplied flags explicitly.
+$taskFlags = @('-C', 'target-feature=+crt-static', '-C', 'target-cpu=x86-64-v2')
 if ($taskPreviousFlags) {
     $taskFlags += $taskPreviousFlags.Split([char]31)
 } elseif ($env:RUSTFLAGS) {

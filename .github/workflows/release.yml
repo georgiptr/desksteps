@@ -13,8 +13,9 @@ jobs:
       - name: Rust toolchain
         shell: pwsh
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt --component clippy --component llvm-tools
-          rustup default stable
+          # Installs the toolchain and components pinned in rust-toolchain.toml.
+          rustup toolchain install
+          rustc --version
       - name: Hardware-free verification
         run: cargo xtask quality --headless
       - name: Install pinned packaging compiler and build packages

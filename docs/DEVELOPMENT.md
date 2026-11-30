@@ -1,6 +1,6 @@
 # Development and contributor guide
 
-Install stable Rust for Windows MSVC and the Visual C++ build tools/Windows SDK. SQLite and the C runtime are linked into the release executable; Windows system libraries remain required.
+Install rustup for Windows MSVC and the Visual C++ build tools/Windows SDK. `rust-toolchain.toml` pins the Rust version and components; rustup installs them on first build. SQLite and the C runtime are linked into the release executable; Windows system libraries remain required.
 
 ```powershell
 powershell -NoProfile -File scripts/build-release.ps1

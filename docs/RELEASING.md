@@ -5,8 +5,9 @@ and packages are MIT licensed.
 
 ## Build and package
 
-1. Install stable Rust for Windows MSVC, the Visual C++ build tools/Windows SDK,
-   and Rust's rustfmt, Clippy and matching llvm-tools components.
+1. Install rustup for Windows MSVC and the Visual C++ build tools/Windows SDK.
+   `rust-toolchain.toml` pins the Rust version with rustfmt, Clippy and
+   llvm-tools; CI installs the same toolchain.
 2. Run `cargo xtask quality`. Add `--offline` for cached dependencies.
    `--headless` omits interactive native checks for hosted CI; desktop acceptance
    still requires the full check and screenshot review.
@@ -38,14 +39,16 @@ exporter data. See [TESTING.md](TESTING.md) for details.
 
 For a standalone release binary, run
 `powershell -NoProfile -File scripts/build-release.ps1` (add `-Offline` for cached
-dependencies). Packaging uses the same script. It preserves static CRT linkage
-and remaps compiler source paths for the checkout, profile and dependency caches,
+dependencies). Packaging uses the same script. It builds for speed
+(`opt-level = 3`, fat LTO, one codegen unit), preserves static CRT linkage and
+the x86-64-v2 CPU baseline that Windows 11 24H2 requires, and remaps compiler
+source paths for the checkout, profile and dependency caches,
 so published binaries do not disclose the build account or local source paths.
 
 Set the application version in Cargo.toml, update Cargo.lock, and keep the
 four-part identity in app.manifest aligned. Windows numeric and string version
 resources are generated from the Cargo version. For this release they are
-`1.1.0.0` and `1.1.0`.
+`1.2.0.0` and `1.2.0`.
 
 ## GitHub workflows
 

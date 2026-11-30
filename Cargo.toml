@@ -1,11 +1,11 @@
 [package]
 name = "desksteps"
-version = "1.1.0"
+version = "1.2.0"
 edition = "2024"
 description = "Native Windows WalkingPad Z1 activity tracker and controls"
 license = "MIT"
 repository = "https://github.com/georgiptr/desksteps"
-rust-version = "1.90"
+rust-version = "1.100"
 publish = false
 default-run = "desksteps"
 
@@ -41,8 +41,8 @@ windows-future = "0.3.2"
 windows = { version = "0.62.2", features = ["Win32_System_StationsAndDesktops"] }
 
 [profile.release]
-opt-level = "s"
-lto = true
+opt-level = 3
+lto = "fat"
 codegen-units = 1
 strip = true
 

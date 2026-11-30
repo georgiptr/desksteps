@@ -101,7 +101,7 @@ fn quality(root: &Path, offline: bool, headless: bool) -> Result<(), String> {
         }
     }
     let target = report.join("build");
-    let flags = "-C target-feature=+crt-static -C instrument-coverage";
+    let flags = "-C target-feature=+crt-static -C target-cpu=x86-64-v2 -C instrument-coverage";
     let pattern = profiles.join("%p-%m.profraw");
     let mut test_command = Command::new("cargo");
     test_command
